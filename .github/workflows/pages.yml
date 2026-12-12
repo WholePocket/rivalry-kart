@@ -196,6 +196,78 @@ jobs:
           replace(p, '1.2, 1.2, 5, col, shadeHex(col, -0.2)', '1.5, 1.5, 7, col, shadeHex(col, -0.2)')
           replace(p, "th.walls === 'rail' ? [3.6] : [2.2, 4.2]", "th.walls === 'rail' ? [3.2, 5.4] : [2.2, 5.2]")
           PY
+      - name: Improve mobile ergonomics, expand championship and rival AI
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p, old, new):
+              s = p.read_text()
+              assert s.count(old) == 1, f'Unexpected source: {p}: {old[:80]}'
+              p.write_text(s.replace(old, new))
+          p = Path('src/ui/menus.ts')
+          replace(p, 'const r = Math.min(w, h) * 0.10, pad = r * 0.45;', 'const r = Math.min(Math.min(w, h) * 0.125, w / 16), pad = r * 0.5;')
+          replace(p, "x: pad + r * 3.4, y: h - pad - r, r", "x: pad + r * 4.25, y: h - pad - r, r")
+          replace(p, "x: w - pad - r * 3.4, y: h - pad - r, r", "x: w - pad - r * 3.8, y: h - pad - r, r")
+          replace(p, "'#1f4fd0', 0.55)", "'#162b50', 0.92)")
+          replace(p, "const up = (e: PointerEvent) => { const k = this.pointers.get(e.pointerId); if (k) { set(k, false); this.pointers.delete(e.pointerId); } };", "const up = (e: PointerEvent) => { const k = this.pointers.get(e.pointerId); if (k) { this.pointers.delete(e.pointerId); set(k, [...this.pointers.values()].includes(k)); } };")
+          replace(p, "if (t && t.k !== k && (k === 'left' || k === 'right') && (t.k === 'left' || t.k === 'right')) { set(k, false); set(t.k, true); this.pointers.set(e.pointerId, t.k); }", "// A held steering button remains independent; release and press to change direction.")
+          replace(p, "const t = find(e.offsetX, e.offsetY);\n      if (!t) return;", "const t = find(e.offsetX, e.offsetY);\n      if (!t) return;")
+          p = Path('src/game/hud3d.ts')
+          replace(p, 'const ly = H - pad - 64 * u;', "const mobile = !compact && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;\n  const ly = mobile ? pad + slot + 14 * u : H - pad - 64 * u;")
+          replace(p, 'const cy = ly - 62 * u;', 'const cy = mobile ? ly + 62 * u : ly - 62 * u;')
+          replace(p, 'const bw = 250 * u;', 'const bw = (mobile ? 180 : 250) * u;\n    const bottom = mobile ? H * 0.37 : H - pad;')
+          replace(p, 'W - pad - bw / 2, H - pad, bw', 'W - pad - bw / 2, bottom, bw')
+          replace(p, 'W - pad, H - pad - 120 * u, 110 * u', 'W - pad, bottom - 100 * u, 90 * u')
+          replace(p, 'y: H * 0.5 - 200 * u, w: 230 * u, h: 230 * u', 'y: mobile ? H * 0.39 : H * 0.5 - 200 * u, w: 230 * u, h: 230 * u')
+          p = Path('src/game/ai.ts')
+          replace(p, 'const sk = k.control === \'bot\' ? SKILL[race.cfg.difficulty] : SKILL.medium;', '''const base = k.control === 'bot' ? SKILL[race.cfg.difficulty] : SKILL.medium;
+            const rivals: Record<string, [number, number, number]> = {
+              dario: [1.00, 0.04, 0.10], luigio: [0.98, 0.08, 0.05],
+              pearl: [0.96, 0.12, 0.14], yoshio: [1.02, 0.03, 0.03],
+              bowzer: [1.08, -0.04, 0.18], donkeyjr: [1.05, -0.02, 0.11],
+              toadie: [0.98, 0.15, 0.04], koopo: [1.00, 0.10, 0.09],
+            };
+            const [pace, precision, iq] = rivals[k.char.id] ?? [1, 0, 0];
+            const sk = k.control !== 'bot' ? base : {
+              ...base,
+              pace: base.pace * pace,
+              precision: clamp(base.precision + precision, 0.45, 1),
+              itemIQ: clamp(base.itemIQ + iq, 0, 1),
+              mistakes: base.mistakes * (1 - precision),
+            };''')
+          replace(p, 'easy: { pace: 0.8, precision: 0.55, line: 0.2, mistakes: 0.25, rubber: 0.05, itemIQ: 0.15, drifts: false }', 'easy: { pace: 0.88, precision: 0.65, line: 0.35, mistakes: 0.15, rubber: 0.025, itemIQ: 0.30, drifts: false }')
+          replace(p, 'medium: { pace: 0.92, precision: 0.8, line: 0.6, mistakes: 0.08, rubber: 0.08, itemIQ: 0.55, drifts: false }', 'medium: { pace: 1.00, precision: 0.88, line: 0.75, mistakes: 0.045, rubber: 0.045, itemIQ: 0.72, drifts: false }')
+          replace(p, 'hard: { pace: 1.0, precision: 0.97, line: 1.0, mistakes: 0.01, rubber: 0.14, itemIQ: 0.95, drifts: true }', 'hard: { pace: 1.08, precision: 0.97, line: 0.92, mistakes: 0.008, rubber: 0.06, itemIQ: 0.95, drifts: true }')
+          replace(p, '  lat = clamp(lat, -tr.halfW * 0.8, tr.halfW * 0.8);', '''  if (k.control === 'bot') {
+              for (const o of race.karts) {
+                if (o === k || o.finished || o.fallTimer > 0) continue;
+                const dx = o.x - k.x, dy = o.y - k.y;
+                const fwd = dx * Math.cos(k.heading) + dy * Math.sin(k.heading);
+                const side = -dx * Math.sin(k.heading) + dy * Math.cos(k.heading);
+                if (fwd > 8 && fwd < 48 && Math.abs(side) < 13 && k.speed > o.speed - 8) {
+                  lat += (side >= 0 ? -1 : 1) * 20 * sk.precision;
+                  break;
+                }
+              }
+            }
+            lat = clamp(lat, -tr.halfW * 0.8, tr.halfW * 0.8);''')
+          p = Path('src/game/tracks.ts')
+          replace(p, 'export const CUPS = [', '''// Four new original circuit layouts, sharing proven environment themes.
+          const variants: [string, string, string, [number, number][]][] = [
+            ['harbour', 'Harbour Run', 'beach', [[100,820],[100,200],[350,90],[780,100],[950,300],[820,520],[520,540],[450,760],[740,950],[200,970]]],
+            ['speedway', 'Northbound Speedway', 'circuit', [[100,780],[100,230],[260,90],[850,90],[1000,250],[1000,750],[850,940],[260,940]]],
+            ['alpine', 'Alpine Pass', 'ice', [[100,900],[100,200],[290,90],[520,130],[520,400],[770,430],[950,260],[1080,490],[950,850],[680,970],[370,830]]],
+            ['midnight', 'Midnight Express', 'rainbow', [[100,870],[100,250],[300,90],[700,90],[1000,280],[850,520],[600,460],[480,650],[760,920],[300,1000]]],
+          ];
+          for (const [id, name, parent, points] of variants) {
+            const t = TRACKS.find(t => t.id === parent)!;
+            TRACKS.push({ ...t, id, name, cup: 'Rivalry Cup', points: points.map(([x,y]) => [x * 1.5,y * 1.5]), lakes: undefined, itemRows: [0.15,0.38,0.62,0.85], dash: [[0.27,0],[0.72,0]], obstacles: undefined, puddles: undefined, theme: { ...t.theme } });
+          }
+          export const CUPS = [''')
+          replace(p, "{ name: 'Special Cup', tracks: ['circuit', 'plains', 'ghost', 'castle', 'choco', 'beach', 'ice', 'rainbow'] },", "{ name: 'Rivalry Cup', tracks: ['harbour', 'speedway', 'alpine', 'midnight'] },")
+          p = Path('src/ui/menus.ts')
+          replace(p, 'const cols = 4, gap = 16 * u;', 'const cols = 6, gap = 10 * u;')
+          PY
       - run: npx tsx scripts/barriers.ts
       - run: npm test
       - run: npm run build
