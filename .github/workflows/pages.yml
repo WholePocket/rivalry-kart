@@ -435,6 +435,86 @@ jobs:
             }
           // ---------------------------------------------------------------- clouds (Rive) on a sky ring''')
           PY
+      - name: Add driveable elevation and hill-aware physics
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p, old, new):
+              s=p.read_text()
+              assert s.count(old)==1, f'Unexpected source: {p}: {old[:80]}'
+              p.write_text(s.replace(old,new))
+          p=Path('src/game/track.ts')
+          replace(p,'  pointAt(i: number, lateral: number): Placed {','''  // Continuous world-space elevation. The GPU and physics share this same surface.
+            heightAt(x: number, y: number): number {
+              const a = this.def.id === 'alpine' ? 1.65 : this.def.id === 'speedway' ? 0.65 : 1;
+              return a * (26 + 12 * Math.sin(x / 165) + 9 * Math.cos(y / 130) + 5 * Math.sin((x+y)/95));
+            }
+
+            pointAt(i: number, lateral: number): Placed {''')
+          p=Path('src/game/race.ts')
+          replace(p,'    const grounded = k.z <= 0;','''    const grounded = k.z <= 0;
+              if (grounded && !stunned) {
+                const rise = tr.heightAt(k.x + cx * 8, k.y + cy * 8) - tr.heightAt(k.x - cx * 8, k.y - cy * 8);
+                f -= (rise / 16) * 150 * dt;
+              }''')
+          p=Path('src/rive3d/gpuMesh.ts')
+          # Deform only the course mesh; leave model templates unmodified.
+          replace(p,'  // shoulders\n','''  // shoulders
+          ''')
+          s=p.read_text()
+          a=s.index('  const ex = 0.7;',s.index('function buildCourse('))
+          b=s.index('  // walls, pipes, slabs',a)
+          part=s[a:b]
+          # All road markings, curbs and road polygons share the same elevation function.
+          part=part.replace('W.quad(', 'roadQuad(').replace('W.poly(', 'roadPoly(')
+          helper='''  const roadPoly = (pts: ArrayLike<number>, color: string | [number,number,number], mat: number = MAT.lit) => {
+              const elevated = Array.from(pts);
+              for (let i=0;i<elevated.length;i+=3) elevated[i+2] += tr.heightAt(elevated[i],elevated[i+1]);
+              W.poly(elevated,color,mat);
+            };
+            const roadQuad = (x0:number,y0:number,x1:number,y1:number,x2:number,y2:number,x3:number,y3:number,z:number,color:string | [number,number,number],mat:number=MAT.lit) => roadPoly([x0,y0,z,x1,y1,z,x2,y2,z,x3,y3,z],color,mat);
+          '''
+          s=s[:a]+helper+part+s[b:]
+          p.write_text(s)
+          replace(p,'for (const f of scene.faces) if (!f.hill) W.poly(f.pts, [f.r, f.g, f.b], f.glow ? MAT.glow : MAT.lit);','for (const f of scene.faces) if (!f.hill) roadPoly(f.pts, [f.r, f.g, f.b], f.glow ? MAT.glow : MAT.lit);')
+          # Add a supporting terrain mesh beneath the elevated road rather than floating strips.
+          replace(p,'  // shoulders\n','''  // Terrain ribbon beneath the raised roadway.
+            for (let i=0;i<n;i++) {
+              const j=(i+1)%n;
+              for (const side of [-1,1]) {
+                const l=(hw+cw+bandW)*side;
+                const a=tr.pointAt(i,l), b=tr.pointAt(j,l);
+                const za=tr.heightAt(a.x,a.y), zb=tr.heightAt(b.x,b.y);
+                W.poly([a.x,a.y,-0.1,b.x,b.y,-0.1,b.x,b.y,zb,a.x,a.y,za],th.band);
+                W.poly([b.x,b.y,-0.1,a.x,a.y,-0.1,a.x,a.y,za,b.x,b.y,zb],th.band);
+              }
+            }
+            // shoulders
+          ''')
+          # Offset dynamic objects at render time, keeping their existing relative jump heights.
+          replace(p,'const px = cam.x, py = cam.y, pz = cam.z;','const px = cam.x, py = cam.y, pz = cam.z + race.track.heightAt(cam.x,cam.y);')
+          replace(p,'const push = (model: number, v: number[]) => groups[model].push(...v);','''const push = (model: number, v: number[]) => {
+              const elevated = [...v];
+              elevated[2] += race.track.heightAt(v[0],v[1]);
+              groups[model].push(...elevated);
+            };''')
+          replace(p,'const pitch = -0.12 * Math.min(1, Math.max(0, k.z) / 4);','''const slope = (race.track.heightAt(k.x+Math.cos(facing)*8,k.y+Math.sin(facing)*8)-race.track.heightAt(k.x-Math.cos(facing)*8,k.y-Math.sin(facing)*8))/16;
+              const pitch = -Math.atan(slope) - 0.12 * Math.min(1, Math.max(0, k.z) / 4);''')
+          replace(p,'const focusDepth = opts.focus ? depth(opts.focus.x, opts.focus.y, opts.focus.z) : 0;', 'const focusDepth = opts.focus ? depth(opts.focus.x, opts.focus.y, opts.focus.z + race.track.heightAt(opts.focus.x,opts.focus.y)) : 0;')
+          replace(p,'depth(k.x, k.y, k.z) < Math.min(focusDepth - 8, 26)', 'depth(k.x, k.y, k.z + race.track.heightAt(k.x,k.y)) < Math.min(focusDepth - 8, 26)')
+          # Elevation preview test, independent of graphics runtime.
+          Path('scripts/elevation.ts').write_text('''import { Track } from '../src/game/track';
+          import { TRACKS } from '../src/game/tracks';
+          for (const def of TRACKS) {
+            const t=new Track(def);
+            const h=Array.from(t.x,(x,i)=>t.heightAt(x,t.y[i]));
+            const spread=Math.max(...h)-Math.min(...h);
+            if (!h.every(Number.isFinite)||spread<10) throw new Error(def.id+' invalid elevation');
+            console.log(def.id+' elevation range '+spread.toFixed(1));
+          }
+          ''')
+          PY
+      - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
       - run: npm run build
