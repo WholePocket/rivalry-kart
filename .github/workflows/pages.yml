@@ -827,6 +827,22 @@ jobs:
           replace(p,'pitch-this.roadPitch*0.65-this.pitchSmooth','pitch-this.roadPitch*0.38-this.pitchSmooth')
           replace(p,'this.fov = 1.02 + this.speedFeel * 0.17 + this.boost * 0.16;','this.fov = 1.04 + this.speedFeel * 0.10 + this.boost * 0.10;')
           PY
+      - name: Polish drift entry and landing stability
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/game/race.ts')
+          s=p.read_text()
+          changes=[
+            ('k.vz = 58; k.z = 0.01; k.hopping = true;', 'k.vz = 38; k.z = 0.01; k.hopping = true;'),
+            ('k.z = 0; k.vz = 0;\n        if (k.featherJump)', 'k.z = 0; k.vz = 0;\n        l *= 0.55;\n        if (k.featherJump)'),
+            ('k.vx *= 0.6; k.vy *= 0.6;', 'k.vx *= 0.6; k.vy *= 0.6;\n        k.drift = 0; k.driftCharge = 0;'),
+          ]
+          for a,b in changes:
+              assert s.count(a)==1, a
+              s=s.replace(a,b)
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
