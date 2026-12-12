@@ -1021,6 +1021,63 @@ jobs:
               s=s.replace(a,b)
           p.write_text(s)
           PY
+      - name: Forgiving steering touch zones and flowing circuit redesign
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p,a,b):
+              s=p.read_text()
+              assert s.count(a)==1, f'{p}: {a}'
+              p.write_text(s.replace(a,b))
+          p=Path('src/ui/menus.ts')
+          replace(p,'const find = (x: number, y: number) => this.touchRegions.find((t) => Math.hypot(t.x - x, t.y - y) < t.r * 1.15);','''const steering=(k:string)=>k==='left'||k==='right';
+              const find=(x:number,y:number)=>{
+                const buttons=this.touchRegions;
+                const steer=buttons.filter(t=>steering(t.k));
+                if(steer.length===2 && x>=0 && x<=steer[1].x+steer[1].r*1.5 && y>=steer[0].y-steer[0].r*1.85){
+                  return x<(steer[0].x+steer[1].x)/2?steer[0]:steer[1];
+                }
+                return buttons.filter(t=>!steering(t.k)&&Math.hypot(t.x-x,t.y-y)<t.r*1.25)
+                  .sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0];
+              };''')
+          replace(p,'// A held steering button remains independent; release and press to change direction.','''// Slide across the steering pad without lifting the thumb.
+                if(t && steering(k) && steering(t.k) && t.k!==k){
+                  this.pointers.set(e.pointerId,t.k);
+                  set(k,[...this.pointers.values()].includes(k));
+                  set(t.k,true);
+                }''')
+          p=Path('src/game/race.ts')
+          replace(p,'const response = target === 0 ? 30 : 12;','const response = target === 0 ? 30 : 22;')
+          replace(p,'(1.04 - 0.34 * Math.min(1, Math.abs(f) / maxS))','(1.12 - 0.28 * Math.min(1, Math.abs(f) / maxS))')
+          p=Path('src/game/tracks.ts')
+          replace(p,'export const CUPS = [','''// Replace the oversized polygonal circuits with individually shaped flowing loops.
+          const flowing: Record<string,[number,number][]> = {
+            circuit:[[100,550],[70,350],[145,160],[300,90],[450,135],[520,280],[650,335],[790,250],[900,300],[930,480],[820,610],[640,620],[530,760],[350,800],[190,715]],
+            harbour:[[110,620],[80,410],[170,230],[320,150],[450,210],[540,380],[680,400],[800,260],[960,300],[1010,470],[900,650],[730,700],[630,850],[430,890],[250,780]],
+            speedway:[[110,570],[85,300],[225,135],[440,100],[650,145],[810,280],[850,420],[735,545],[565,525],[430,620],[490,785],[345,900],[170,815]],
+            alpine:[[100,700],[70,490],[180,320],[340,350],[430,220],[330,90],[550,65],[730,185],[790,350],[680,505],[810,620],[1000,580],[1070,760],[900,930],[680,980],[460,880],[250,950]],
+            midnight:[[100,640],[75,400],[200,215],[390,245],[470,100],[670,80],[820,220],[720,370],[550,400],[470,560],[625,700],[810,620],[950,750],[870,920],[620,970],[340,890],[180,810]],
+            castle:[[110,650],[75,450],[180,265],[350,290],[460,135],[650,100],[820,230],[810,410],[650,490],[535,650],[680,800],[865,730],[980,850],[840,1010],[580,1040],[350,920],[180,830]],
+          };
+          for(const t of TRACKS){
+            if(flowing[t.id]){
+              t.points=flowing[t.id].map(([x,y])=>[x*1.38,y*1.38]);
+              t.lakes=undefined;
+            }else{
+              const a=t.points, next:[number,number][]=[];
+              for(let i=0;i<a.length;i++){
+                const p=a[i],q=a[(i+1)%a.length],dx=q[0]-p[0],dy=q[1]-p[1],len=Math.hypot(dx,dy);
+                next.push(p);
+                if(i!==0&&i!==a.length-1&&len>560){
+                  const amp=Math.min(95,len*0.12);
+                  for(const [f,b] of [[0.24,0],[0.43,1],[0.65,-0.7],[0.84,0]]) next.push([p[0]+dx*f-dy/len*amp*b,p[1]+dy*f+dx/len*amp*b]);
+                }
+              }
+              t.points=next;
+            }
+          }
+          export const CUPS = [''')
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
