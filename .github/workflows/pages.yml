@@ -1494,6 +1494,51 @@ jobs:
           console.log('Suspension settling, weight transfer and traction transition checks passed');
           ''')
           PY
+      - name: Original royal course and driver identities
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/game/tracks.ts')
+          s=p.read_text()
+          a='export const CUPS = ['
+          assert s.count(a)==1
+          s=s.replace(a,'''const royalNames:Record<string,[string,string]> = {
+            circuit:["Crown Circuit","Crown Cup"],plains:["Emerald Meadows","Crown Cup"],
+            ghost:["Moonshadow Hollow","Crown Cup"],castle:["Dee's Royal Fortress","Crown Cup"],
+            choco:["Copper Canyon","Adventure Cup"],beach:["Coral Cove","Adventure Cup"],
+            ice:["Frozen Kingdom","Adventure Cup"],rainbow:["Starlight Summit","Adventure Cup"],
+            harbour:["Dee's Royal Coast","Royal Rivalry Cup"],speedway:["Jon's Grand Speedway","Royal Rivalry Cup"],
+            alpine:["Silverpine Pass","Royal Rivalry Cup"],midnight:["Midnight Royal City","Royal Rivalry Cup"]
+          };
+          for(const t of TRACKS){
+            const identity=royalNames[t.id];
+            if(identity){t.name=identity[0];t.cup=identity[1];}
+          }
+          export const CUPS = [''')
+          s=s.replace("name: 'Shroom Cup'","name: 'Crown Cup'").replace("name: 'Flower Cup'","name: 'Adventure Cup'")
+          p.write_text(s)
+          p=Path('src/game/characters.ts')
+          s=p.read_text()
+          a='export function charById'
+          assert s.count(a)==1
+          s=s.replace(a,'''// Original driver identities; IDs and handling statistics are retained.
+          const royalDrivers:Record<string,[string,string,string,string]> = {
+            dario:['Jon','#244b87','#d9b86c','J'],
+            pearl:['Princess Dee','#9c54cd','#f4d677','D'],
+            luigio:['Captain Finn','#159c92','#b7f1df','F'],
+            yoshio:['Pip','#72c861','#f6db77','P'],
+            bowzer:['King Brutus','#a44336','#edc16e','B'],
+            donkeyjr:['Boulder','#745d47','#e1b77c','B'],
+            toadie:['Sir Toadie','#4769bb','#e6eefb','T'],
+            koopo:['Dash','#e2a72e','#31465c','D']
+          };
+          for(const c of CHARACTERS){
+            const identity=royalDrivers[c.id];
+            if(identity){c.name=identity[0];c.color=identity[1];c.trim=identity[2];c.hat=identity[1];c.letter=identity[3];}
+          }
+          export function charById''')
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
