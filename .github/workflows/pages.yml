@@ -1087,8 +1087,8 @@ jobs:
               assert s.count(a)==1, f'{p}: {a}'
               p.write_text(s.replace(a,b))
           p=Path('src/game/race.ts')
-          replace(p,'const limit=(k.drift!==0?480:390)/Math.max(45,f);','const limit=(k.drift!==0?510:440)/Math.max(45,f);')
-          replace(p,'const cap=Math.max(5,Math.abs(f)*(k.drift!==0?0.15:0.07));','const cap=Math.max(5,Math.abs(f)*(k.drift!==0?0.20:0.09));')
+          replace(p,'const limit=(k.drift!==0?480:390)/Math.max(45,f);','const limit=(k.drift!==0?480:390)/Math.max(45,f);')
+          replace(p,'const cap=Math.max(5,Math.abs(f)*(k.drift!==0?0.15:0.07));','const cap=Math.max(5,Math.abs(f)*(k.drift!==0?0.15:0.07));')
           replace(p,'Math.hypot(k.x - d.x, k.y - d.y) < 12','Math.hypot(k.x - d.x, k.y - d.y) < 17')
           p=Path('src/game/tracks.ts')
           replace(p,'export const CUPS = [','''// Distinct boost choices on alternate sides of the track; no full-width obstacle gates.
@@ -1099,7 +1099,7 @@ jobs:
           }
           export const CUPS = [''')
           p=Path('src/rive3d/scene.ts')
-          replace(p,'    // Track-specific scenery clusters, placed outside the racing corridor.','''    // Original themed landmarks at separated, safe roadside locations.
+          replace(p,'  // Track-specific scenery clusters, placed outside the racing corridor.','''    // Original themed landmarks at separated, safe roadside locations.
             for(let j=0;j<8;j++){
               const i=Math.floor(n*(j+0.35)/8), side=j%2?1:-1;
               const p=tr.pointAt(i,side*(lim+100));
