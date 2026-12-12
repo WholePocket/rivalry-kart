@@ -1621,7 +1621,7 @@ jobs:
                 this.ui.label('LAPS',w/2-150*u,fy+13*u,15*u,0);
                 this.ui.seg('laps',w/2-72*u,fy,40*u,[3,5],profile.laps,String,v=>{profile.laps=v;saveProfile();},72*u);
           '''+s[b:]
-          a=s.index('      const cols = 4, gap = 16 * u;',s.index('private pickTrack('))
+          a=s.index('      const cols = 6, gap = 10 * u;',s.index('private pickTrack('))
           b=s.index('      TRACKS.forEach',a)
           s=s[:a]+'''      const cols=4,gap=8*u,rows=Math.ceil(TRACKS.length/cols);
                 const gy=102*u, ch=Math.min(126*u,(h-gy-136*u-(rows-1)*gap)/rows);
