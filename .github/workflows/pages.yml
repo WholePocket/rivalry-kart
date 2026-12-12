@@ -268,6 +268,42 @@ jobs:
           p = Path('src/ui/menus.ts')
           replace(p, 'const cols = 4, gap = 16 * u;', 'const cols = 6, gap = 10 * u;')
           PY
+      - name: Personalize Princess Dee's Kart World
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p, old, new, count=1):
+              s = p.read_text()
+              assert s.count(old) == count, f'Unexpected source: {p}: {old[:80]}'
+              p.write_text(s.replace(old, new))
+          p = Path('index.html')
+          replace(p, '<title>Dariokart</title>', "<title>Princess Dee's Kart World</title>")
+          replace(p, 'aria-label="Dariokart"', 'aria-label="Princess Dee Kart World"')
+          replace(p, 'Dariokart — a Super Mario Kart inspired multiplayer kart racer rendered with Rive.', "Princess Dee's Kart World — a kart racing adventure for Dee and Jon, based on Dariokart.")
+          p = Path('src/game/characters.ts')
+          replace(p, "name: 'Pearl'", "name: 'Princess Dee'")
+          replace(p, "name: 'Dario'", "name: 'Jon'")
+          replace(p, "name: 'Toadie'", "name: 'Sir Toadie'")
+          replace(p, "letter: 'P', accel: 5", "letter: 'D', accel: 5")
+          replace(p, "letter: 'D', accel: 3", "letter: 'J', accel: 3")
+          p = Path('src/ui/menus.ts')
+          replace(p, "name: 'PLAYER', char: 'dario', char2: 'luigio'", "name: 'JON', char: 'dario', char2: 'pearl'")
+          replace(p, "name: 'P2', char: profile.char2", "name: 'DEE', char: profile.char2")
+          replace(p, "this.app.assets.draw(this.ui.d, 'logo_t', 'Logo', w / 2, h * 0.08, lw, { anchorY: 0 });", """this.ui.d.roundRect(w / 2 - lw / 2, h * 0.07, lw, 215 * u, 24 * u, argb('#24133e', 0.92), argb('#ffd66b'), 4 * u);
+                this.ui.text('PRINCESS DEE', w / 2, h * 0.08 + 18 * u, 70 * u, 0.5);
+                this.ui.text('KART WORLD', w / 2, h * 0.08 + 94 * u, 66 * u, 0.5);
+                this.ui.label('DEE & JON  -  THE ROYAL RIVALRY', w / 2, h * 0.08 + 174 * u, 20 * u, 0.5, COL.white);""")
+          replace(p, "this.app.assets.draw(d, 'logo_m', 'Logo', w / 2, 10 * u, lw, { anchorY: 0 });", """d.roundRect(w / 2 - lw / 2, 8 * u, lw, 112 * u, 18 * u, argb('#24133e', 0.95), argb('#ffd66b'), 3 * u);
+                this.ui.text('PRINCESS DEE', w / 2, 14 * u, 44 * u, 0.5);
+                this.ui.text('KART WORLD', w / 2, 62 * u, 40 * u, 0.5);""")
+          replace(p, 'A SUPER KART TRIBUTE · RENDERED ENTIRELY WITH RIVE', 'MADE FOR DEE & JON  -  BASED ON DARIOKART BY PEDRO MASSANGO')
+          p = Path('src/game/tracks.ts')
+          replace(p, "name: 'Rivalry Cup', tracks:", "name: 'Royal Rivalry Cup', tracks:")
+          replace(p, "name: 'Northbound Speedway'", "name: 'Northbound Speedway'") if False else None
+          replace(p, "'Northbound Speedway', 'circuit'", "'Jon Speedway', 'circuit'")
+          replace(p, "'Harbour Run', 'beach'", "'Dee Royal Coast', 'beach'")
+          replace(p, "cup: 'Rivalry Cup', points:", "cup: 'Royal Rivalry Cup', points:")
+          PY
       - run: npx tsx scripts/barriers.ts
       - run: npm test
       - run: npm run build
