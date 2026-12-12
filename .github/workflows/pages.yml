@@ -1817,6 +1817,49 @@ jobs:
           ''')
           PY
       - run: npx tsx scripts/expanded-grid.ts
+      - name: Balanced ten-racer field and gentle pack pacing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/ui/menus.ts')
+          s=p.read_text().replace('this.botPlayers([me.char], 11)','this.botPlayers([me.char], 9)').replace('this.botPlayers([me.char, p2.char], 10)','this.botPlayers([me.char, p2.char], 8)')
+          p.write_text(s)
+          Path('src/game/packPace.ts').write_text('''export function packPace(gap:number){
+            // Dead zone for genuine overtaking; gradually assist only large gaps.
+            const excess=Math.max(0,Math.abs(gap)-95);
+            return 1+Math.sign(gap)*Math.min(gap>0?0.09:0.13,excess/1400);
+          }
+          ''')
+          p=Path('src/game/ai.ts')
+          s="import { packPace } from './packPace';\n"+p.read_text()
+          a=s.index('  const leader = race.karts.filter')
+          b=s.index('  // physical corner limit:',a)
+          s=s[:a]+'''  // Pace against the middle of the active race, with a smaller human-relative correction.
+            if(k.control==='bot'&&!k.finished){
+              const active=race.karts.filter(o=>!o.finished&&o.fallTimer<=0).sort((a,b)=>b.raceDist-a.raceDist);
+              const humans=active.filter(o=>o.control!=='bot');
+              const middle=active[Math.floor(active.length/2)];
+              if(middle){
+                const human=humans[0];
+                const medianGap=(middle.raceDist-k.raceDist)*8;
+                const humanGap=human?(human.raceDist-k.raceDist)*8:medianGap;
+                const gap=medianGap*0.75+clamp(humanGap,-400,400)*0.25;
+                target*=packPace(gap);
+              }
+              // Never exceed the kart's normal physical speed cap through pacing.
+              target=Math.min(target,maxS);
+            }
+          '''+s[b:]
+          p.write_text(s)
+          Path('scripts/pack-pace.ts').write_text('''import assert from 'node:assert/strict';
+          import {packPace} from '../src/game/packPace';
+          for(const gap of [-95,0,95])assert.equal(packPace(gap),1);
+          assert.ok(packPace(-300)<1&&packPace(300)>1);
+          assert.ok(packPace(-10000)>=0.87&&packPace(10000)<=1.09);
+          console.log('Pack pacing dead zone and limits passed');
+          ''')
+          PY
+      - run: npx tsx scripts/pack-pace.ts
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
