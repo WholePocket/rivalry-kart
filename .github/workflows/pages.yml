@@ -966,6 +966,25 @@ jobs:
           replace(p,'const roll = -(k.steerVis || 0) * 0.06 + (k.drift ? -k.drift * 0.08 : 0);','''const bankRoll=race.track.bankAt(k.idx);
               const roll = bankRoll*0.72-(k.steerVis || 0)*0.045+(k.drift?-k.drift*0.065:0);''')
           PY
+      - name: Royal championship scoring and podium polish
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/ui/menus.ts')
+          s=p.read_text()
+          changes=[
+            ("const pts = [9, 6, 3, 1];","const pts = [15,12,10,8,6,4,2,1];"),
+            ("last ? 'AWARDS' : 'NEXT RACE'","last ? 'ROYAL PODIUM' : 'NEXT RACE'"),
+            ("this.header(CUPS[gp.cup].name, 'NEXT: ' + next.name);","this.header(CUPS[gp.cup].name, 'RACE '+(gp.race+1)+' OF '+CUPS[gp.cup].tracks.length+' · NEXT: '+next.name);"),
+            ("this.header(myRank <= 3 ? 'CONGRATULATIONS!' : 'BETTER LUCK NEXT TIME',","this.header(myRank === 1 ? 'ROYAL CHAMPION!' : myRank <= 3 ? 'ROYAL MEDALLIST!' : 'CHAMPIONSHIP COMPLETE',"),
+            ("const x = w / 2 + (i - 1) * (pw + 30 * u) - pw / 2, y = h * 0.56;","const x = w / 2 + ([0,-1,1][i]) * (pw + 30 * u) - pw / 2, y = h * 0.56 + (i===0?0:i===1?12*u:24*u);"),
+            ("this.ui.panel(x, y, pw, 230 * u);","this.ui.panel(x, y, pw, 230 * u);\n        this.ui.d.roundRect(x+8*u,y+5*u,pw-16*u,7*u,3*u,argb(['#e9bc48','#b8c8df','#c48759'][i]));"),
+          ]
+          for a,b in changes:
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
