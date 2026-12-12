@@ -923,6 +923,24 @@ jobs:
             }
             k.x += k.vx * dt;''')
           PY
+      - name: Fair tactical AI and obstacle anticipation
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/game/ai.ts')
+          s=p.read_text()
+          changes=[
+            ("for (const o of tr.obstacles) {\n    const dx = o.x - k.x, dy = o.y - k.y;", "for (const [oi,o] of tr.obstacles.entries()) {\n    const dx = o.x - k.x, dy = o.y - k.y;\n    const arrival=Math.hypot(dx,dy)/Math.max(30,k.speed);\n    if(o.kind==='thwomp' && tr.obstacleLift(oi,race.time/1000+arrival)>15) continue;"),
+            ("fwd > 8 && fwd < 48 && Math.abs(side) < 13", "fwd > 8 && fwd < 62 && Math.abs(side) < 14"),
+            ("return race.track.speedHint[(k.idx + 8) % race.track.n] > 0.9 || k.surface === 'offroad';", "return (race.track.speedHint[(k.idx + 8) % race.track.n] > 0.9 && race.track.speedHint[(k.idx + 16) % race.track.n] > 0.85) || k.surface === 'offroad';"),
+            ("f < 120 && Math.abs(s) < 8", "f < 135 && Math.abs(s) < 9"),
+            ("f > -60 && Math.abs(s) < 8", "f > -65 && Math.abs(s) < 9"),
+          ]
+          for a,b in changes:
+              assert a in s,a
+              s=s.replace(a,b)
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
