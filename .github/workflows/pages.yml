@@ -21,6 +21,38 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Apply Rivalry Kart mobile control improvements
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p, old, new):
+              s = p.read_text()
+              assert s.count(old) == 1, f'Unexpected upstream source: {p}: {old[:80]}'
+              p.write_text(s.replace(old, new))
+          p = Path('src/game/session.ts')
+          replace(p, 'for (const k of this.locals) inputs.set(k.id, input.read(k.localIndex));', """for (const k of this.locals) {
+                const controls = input.read(k.localIndex);
+                if (k.localIndex === 0 && !input.split && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0)) {
+                  controls.accel = race.phase === 'racing' && !k.finished;
+                  controls.brake = false;
+                  controls.back = false;
+                }
+                inputs.set(k.id, controls);
+              }""")
+          p = Path('src/ui/menus.ts')
+          replace(p, "if (!matchMedia('(pointer: coarse)').matches) { this.touchRegions = []; return; }", "if (!matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints === 0) { this.touchRegions = []; return; }")
+          replace(p, 'const r = Math.min(w, h) * 0.085, pad = r * 0.4;', 'const r = Math.min(w, h) * 0.10, pad = r * 0.45;')
+          replace(p, "      { k: 'accel', x: w - pad - r, y: h - pad - r, r },\n      { k: 'brake', x: w - pad - r * 3.4, y: h - pad - r * 0.7, r: r * 0.75 },\n      { k: 'hop', x: w - pad - r, y: h - pad - r * 3.3, r: r * 0.75 },\n      { k: 'item', x: w - pad - r * 3.2, y: h - pad - r * 2.9, r: r * 0.75 },", "      { k: 'hop', x: w - pad - r * 3.4, y: h - pad - r, r },\n      { k: 'item', x: w - pad - r, y: h - pad - r, r },")
+          replace(p, "{ left: '<', right: '>', accel: 'A', brake: 'B', hop: 'R', item: 'L', pause: 'II' }", "{ left: '<', right: '>', hop: 'DRIFT', item: 'ITEM', pause: 'II' }")
+          replace(p, "t.r * 0.7, 0.5);", "t.r * (t.k === 'hop' || t.k === 'item' ? 0.43 : 0.7), 0.5);")
+          replace(p, "t.k === 'accel' ? '#1a9a3a' : '#1f4fd0'", "t.k === 'item' ? '#1a9a3a' : '#1f4fd0'")
+          replace(p, "this.pointers.set(e.pointerId, t.k);\n      set(t.k, true);", "c.setPointerCapture(e.pointerId);\n      this.pointers.set(e.pointerId, t.k);\n      set(t.k, true);")
+          replace(p, "c.addEventListener('pointercancel', up);", """c.addEventListener('pointercancel', up);
+              c.addEventListener('lostpointercapture', up);
+              const reset = () => { this.pointers.clear(); for (const k of ['left', 'right', 'hop', 'item', 'accel', 'brake']) set(k, false); };
+              window.addEventListener('blur', reset);
+              document.addEventListener('visibilitychange', () => { if (document.hidden) reset(); });""".replace('\n          ', '\n'))
+          PY
       - run: npm ci
       - run: npm test
       - run: npm run build
