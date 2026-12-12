@@ -304,6 +304,62 @@ jobs:
           replace(p, "'Harbour Run', 'beach'", "'Dee Royal Coast', 'beach'")
           replace(p, "cup: 'Rivalry Cup', points:", "cup: 'Royal Rivalry Cup', points:")
           PY
+      - name: Technical circuits and skill-based racing balance
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p, old, new):
+              s = p.read_text()
+              assert s.count(old) == 1, f'Unexpected source: {p}: {old[:80]}'
+              p.write_text(s.replace(old, new))
+          p = Path('src/game/tracks.ts')
+          replace(p, 'export const CUPS = [', '''// Separate technical layouts from wide, fast introductory circuits.
+          const technical: Record<string, [number, number][]> = {
+            circuit: [[100,950],[100,200],[300,70],[1050,70],[1200,220],[1170,440],[950,500],[550,500],[420,650],[550,800],[1010,800],[1180,980],[1050,1150],[300,1150]],
+            castle: [[100,1150],[100,150],[330,40],[850,40],[990,200],[990,420],[820,540],[500,540],[350,690],[520,840],[900,840],[1080,690],[1270,700],[1390,900],[1250,1180],[550,1320]],
+            alpine: [[100,1250],[100,200],[300,50],[750,50],[900,200],[850,410],[600,510],[430,660],[600,820],[1000,820],[1200,620],[1400,650],[1530,900],[1400,1200],[950,1450],[450,1400]],
+            midnight: [[100,1250],[100,220],[300,50],[1050,50],[1250,220],[1250,420],[1100,560],[650,560],[470,740],[650,920],[1050,920],[1280,1080],[1150,1350],[450,1450]],
+          };
+          for (const t of TRACKS) {
+            if (technical[t.id]) {
+              t.points = technical[t.id];
+              t.lakes = undefined;
+            }
+            // Wider lanes, but retain generous clearance between separate road sections.
+            t.points = t.points.map(([x,y]) => [500 + (x-500)*1.18, 500 + (y-500)*1.18]);
+            t.lakes = t.lakes?.map(l => ({...l, points: l.points.map(([x,y]) => [500+(x-500)*1.18,500+(y-500)*1.18])}));
+            t.halfWidth = Math.round(t.halfWidth * 1.20);
+            t.itemRows = [0.12,0.30,0.49,0.68,0.86];
+            t.dash = [[0.23,-0.45],[0.59,0.45]];
+          }
+          export const CUPS = [''')
+          p = Path('src/game/track.ts')
+          replace(p, 'for (const lat of [-0.6, -0.2, 0.2, 0.6])', 'for (const lat of [-0.75, -0.38, 0, 0.38, 0.75])')
+          p = Path('src/game/race.ts')
+          replace(p, 'let m = base * (0.95 + 0.025 * k.char.topSpeed);', '''let m = base * (0.91 + 0.038 * k.char.topSpeed);
+              if (k.control === 'bot') m *= this.cfg.difficulty === 'hard' ? 1.10 : this.cfg.difficulty === 'medium' ? 1.035 : 0.97;''')
+          replace(p, 'const accelRate = this.maxSpeedFor(k) * 0.5 * (0.75 + 0.12 * ch.accel);', 'const accelRate = this.maxSpeedFor(k) * 0.52 * (0.65 + 0.15 * ch.accel);')
+          replace(p, 'if (k.driftCharge > 1.0 && f >= 35) {', 'if (k.driftCharge > 0.65 && f >= 35 && !offroad) {')
+          replace(p, 'k.boostTimer = Math.max(k.boostTimer, 0.55); k.boostPower = 0.92;', 'k.boostTimer = Math.max(k.boostTimer, k.driftCharge > 1.5 ? 1.6 : k.driftCharge > 1.0 ? 1.15 : 0.75); k.boostPower = 1;')
+          replace(p, 'const handling = local ? (0.91 - 0.13 * Math.min(1, Math.abs(f) / maxS)) : 1;', '''const handling = local ? (0.99 - 0.22 * Math.min(1, Math.abs(f) / maxS)) : 1;
+                // Tight ordinary turns scrub speed. A controlled drift preserves momentum.
+                if (k.drift === 0 && grounded && f > maxS * 0.55) {
+                  const scrub = Math.max(0, Math.abs(inp.steer) - 0.40);
+                  f = Math.max(maxS * 0.48, f - maxS * scrub * 0.68 * dt);
+                }''')
+          replace(p, 'local ? (0.48 * k.drift + 0.65 * inp.steer)', 'local ? (0.48 * k.drift + 0.78 * inp.steer)')
+          replace(p, 'k.driftCharge += dt * (Math.sign(inp.steer) === k.drift ? 1.35 : 0.6);', 'k.driftCharge = Math.min(2, k.driftCharge + dt * (Math.sign(inp.steer) === k.drift ? 1.5 : 0.6));')
+          replace(p, 'k.ai.itemDelay = 0.5 + this.rnd() * 2.5;', 'k.ai.itemDelay = 0.25 + this.rnd() * 1.2;')
+          p = Path('src/game/ai.ts')
+          replace(p, 'let target = maxS * sk.pace * ((fallTrack ? 0.62 : 0.82) + (fallTrack ? 0.38 : 0.18) * hint ** (sk.precision > 0.9 ? 0.6 : 1));', 'let target = maxS * sk.pace * (0.88 + 0.12 * hint);')
+          replace(p, 'const margin = fallTrack ? 0.95 : 1.25;', 'const margin = race.cfg.difficulty === "hard" ? 1.23 : 1.13;')
+          replace(p, 'out.accel = k.speed < target;', 'out.accel = k.speed < target * 1.025;')
+          replace(p, 'const edgeRisk = fallTrack;', 'const edgeRisk = edgeRatio > 0.65;')
+          replace(p, 'itemIQ: 0.72, drifts: false', 'itemIQ: 0.72, drifts: true')
+          replace(p, 'curveAhead < 0.82 && k.speed > maxS * 0.55', 'curveAhead < 0.88 && k.speed > maxS * 0.50')
+          p = Path('src/rive3d/render.ts')
+          replace(p, "k.driftCharge > 1.0 ? (Math.random() < 0.5 ? '#ff7a20' : '#ffd040')", "k.driftCharge > 1.5 ? '#e08aff' : k.driftCharge > 1.0 ? (Math.random() < 0.5 ? '#ff7a20' : '#ffd040')")
+          PY
       - run: npx tsx scripts/barriers.ts
       - run: npm test
       - run: npm run build
