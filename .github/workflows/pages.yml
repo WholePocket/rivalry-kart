@@ -1515,7 +1515,7 @@ jobs:
             if(identity){t.name=identity[0];t.cup=identity[1];}
           }
           export const CUPS = [''')
-          s=s.replace("name: 'Shroom Cup'","name: 'Crown Cup'").replace("name: 'Flower Cup'","name: 'Adventure Cup'")
+          s=s.replace("name: 'Shroom Cup'","name: 'Crown Cup'").replace("name: 'Star Cup'","name: 'Adventure Cup'")
           p.write_text(s)
           p=Path('src/game/characters.ts')
           s=p.read_text()
@@ -1537,6 +1537,61 @@ jobs:
             if(identity){c.name=identity[0];c.color=identity[1];c.trim=identity[2];c.hat=identity[1];c.letter=identity[3];}
           }
           export function charById''')
+          p.write_text(s)
+          PY
+      - name: Royal Coast scenic water coves and coastal landmarks
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/rive3d/gpuMesh.ts')
+          s=p.read_text()
+          a='// shoulders'
+          assert s.count(a)==1
+          s=s.replace(a,'''// Decorative water coves outside the entire track corridor.
+            if(id==='harbour'||id==='beach'){
+              for(let k=0;k<16;k++){
+                const i=Math.floor(n*(k+0.5)/16), side=k%2?1:-1;
+                const outer=hw+cw+bandW, radius=64+(k%3)*12;
+                const p=tr.pointAt(i,side*(outer+radius+35));
+                let safe=true;
+                for(let j=0;j<n;j++){
+                  if(Math.hypot(p.x-tr.x[j],p.y-tr.y[j])<outer+radius+18){safe=false;break;}
+                }
+                if(!safe)continue;
+                const disk=(r:number,z:number,col:string,mat:number)=>{
+                  const pts:number[]=[];
+                  for(let j=0;j<28;j++){
+                    const a=j*Math.PI*2/28;
+                    pts.push(p.x+Math.cos(a)*r,p.y+Math.sin(a)*r,z);
+                  }
+                  W.poly(pts,col,mat);
+                };
+                disk(radius+7,0.025,'#f1dfb3',MAT.sand);
+                disk(radius,0.045,'#76d8cb',MAT.water);
+                disk(radius*0.78,0.065,'#2fb9c3',MAT.water);
+                disk(radius*0.53,0.085,'#238aaf',MAT.water);
+              }
+            }
+            // shoulders''')
+          p.write_text(s)
+          p=Path('src/rive3d/scene.ts')
+          s=p.read_text()
+          a='// Hand-built architectural silhouettes, with bounded static mesh complexity.'
+          assert s.count(a)==1
+          s=s.replace(a,'''// A few distinctive coastal lighthouses, with glowing lanterns and striped towers.
+            if(tr.def.id==='harbour'||tr.def.id==='beach'){
+              for(let j=0;j<3;j++){
+                const i=Math.floor(n*(j+0.3)/3),side=j%2?1:-1;
+                const p=tr.pointAt(i,side*(lim+115));
+                if(onCourse(p.x,p.y,lim+65)) continue;
+                B.prism(p.x,p.y,0,24,5,12,'#c9b79a','#9c967e');
+                for(let k=0;k<6;k++) B.prism(p.x,p.y,5+k*8,12-k*0.55,8,12,k%2?'#ecdfcb':'#c94d43',k%2?'#e9e1d2':'#b4453a');
+                B.prism(p.x,p.y,53,15,3,12,'#fcf0d2','#b9a98f');
+                B.prism(p.x,p.y,56,9,10,12,'#fff0ab','#e9c373');
+                B.prism(p.x,p.y,66,13,4,12,'#a8433e','#823536');
+              }
+            }
+            // Hand-built architectural silhouettes, with bounded static mesh complexity.''')
           p.write_text(s)
           PY
       - run: npx tsx scripts/chassis-regression.ts
