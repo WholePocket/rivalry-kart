@@ -1125,6 +1125,33 @@ jobs:
             }
             // Track-specific scenery clusters, placed outside the racing corridor.''')
           PY
+      - name: Arcade handling and readable racing feedback
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p,a,b):
+              s=p.read_text()
+              assert s.count(a)==1, f'{p}: {a}'
+              p.write_text(s.replace(a,b))
+          p=Path('src/game/race.ts')
+          replace(p,'const limit=(k.drift!==0?480:390)/Math.max(45,f);','const limit=(k.drift!==0?520:445)/Math.max(45,f);')
+          replace(p,'const cap=Math.max(5,Math.abs(f)*(k.drift!==0?0.15:0.07));','const cap=Math.max(5,Math.abs(f)*(k.drift!==0?0.18:0.08));')
+          replace(p,'k.driftCharge > 0.65 && f >= 35 && !offroad','k.driftCharge > 0.52 && f >= 35 && !offroad')
+          replace(p,'k.driftCharge > 1.5 ? 1.6 : k.driftCharge > 1.0 ? 1.15 : 0.75','k.driftCharge > 1.5 ? 1.6 : k.driftCharge > 1.0 ? 1.15 : 0.82')
+          replace(p,'Math.sign(inp.steer) === k.drift ? 1.5 : 0.6','Math.sign(inp.steer) === k.drift ? 1.5 : 0.85')
+          p=Path('src/rive3d/render.ts')
+          replace(p,"k.driftCharge > 0.5 ? '#50b8ff' : '#ffffff'","k.driftCharge > 0.52 ? '#50b8ff' : '#ffffff'")
+          replace(p,'this.fov = 1.04 + this.speedFeel * 0.10 + this.boost * 0.10;','this.fov = 1.06 + this.speedFeel * 0.12 + this.boost * 0.14;')
+          p=Path('src/game/tracks.ts')
+          replace(p,'export const CUPS = [','''// Give every compact course a sequence of distinct racing decisions.
+          for(const t of TRACKS){
+            t.itemRows=[0.09,0.24,0.40,0.57,0.75,0.90];
+            t.dash=[[0.16,-0.48],[0.46,0.48],[0.82,0]];
+            // Avoid pairs of obstacles forming a compulsory roadblock.
+            t.obstacles=(t.obstacles??[]).filter((o,i,a)=>!a.slice(0,i).some(p=>Math.abs(p[0]-o[0])<0.045&&Math.abs(p[1]-o[1])<0.85));
+          }
+          export const CUPS = [''')
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
