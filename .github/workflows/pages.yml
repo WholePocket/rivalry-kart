@@ -514,6 +514,67 @@ jobs:
           }
           ''')
           PY
+      - name: Banked corners, navigation cues and wrong-way recovery
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p, old, new):
+              s=p.read_text()
+              assert s.count(old)==1, f'Unexpected source: {p}: {old[:80]}'
+              p.write_text(s.replace(old,new))
+          p=Path('src/game/track.ts')
+          replace(p,'  heightAt(x: number, y: number): number {','''  bankAt(i: number): number {
+              const a=(i-7+this.n)%this.n,b=(i+7)%this.n;
+              const bend=Math.atan2(this.tx[a]*this.ty[b]-this.ty[a]*this.tx[b],this.tx[a]*this.tx[b]+this.ty[a]*this.ty[b]);
+              return Math.max(-0.16,Math.min(0.16,bend*0.19));
+            }
+            heightAt(x: number, y: number): number {''')
+          replace(p,'return a * (26 + 12 * Math.sin(x / 165) + 9 * Math.cos(y / 130) + 5 * Math.sin((x+y)/95));','''const q=this.query(x,y);
+              const bank=-this.bankAt(q.index)*Math.max(-this.halfW,Math.min(this.halfW,q.lateral));
+              return a*(26+12*Math.sin(x/165)+9*Math.cos(y/130)+5*Math.sin((x+y)/95))+bank;''')
+          p=Path('src/game/race.ts')
+          replace(p,'maxSpeed: 150','maxSpeed: 165')
+          replace(p,'maxSpeed: 180','maxSpeed: 195')
+          replace(p,'maxSpeed: 210','maxSpeed: 225')
+          replace(p,'k.heading = wrapAngle(k.heading + turn * sf * dt);','''// Bank assists an intentional turn, never steers the kart on its own.
+                if (grounded && Math.abs(inp.steer)>0.12 && Math.sign(inp.steer)===Math.sign(tr.bankAt(k.idx))) {
+                  turn *= 1 + Math.abs(tr.bankAt(k.idx))*(k.drift!==0?2.4:1.1);
+                }
+                k.heading = wrapAngle(k.heading + turn * sf * dt);''')
+          replace(p,'if (dot < -0.3 && k.speed > 15 && this.phase === \'racing\') k.wrongWayTimer += dt;',"""if (dot < -0.3 && this.phase === 'racing' && !k.stunned) k.wrongWayTimer += dt;""")
+          replace(p,'else k.wrongWayTimer = Math.max(0, k.wrongWayTimer - dt * 3);','''else k.wrongWayTimer = Math.max(0, k.wrongWayTimer - dt * 3);
+              if (k.wrongWayTimer > 2.4 && !k.finished) {
+                const p=tr.pointAt(k.idx,0);
+                k.x=p.x; k.y=p.y;
+                k.heading=Math.atan2(tr.ty[k.idx],tr.tx[k.idx]);
+                k.vx=0; k.vy=0; k.speed=0;
+                k.z=0; k.vz=0; k.drift=0; k.driftCharge=0;
+                k.wrongWayTimer=0; k.invulnTimer=0.8;
+              }''')
+          p=Path('src/rive3d/scene.ts')
+          replace(p,'if (Math.abs(c) < 0.55) continue;','if (Math.abs(c) < 0.32) continue;')
+          replace(p,'< 28)) continue;','< 18)) continue;')
+          replace(p,'const i = (c.i - 4 + n) % n;','const i = (c.i - 13 + n) % n;')
+          replace(p,'const W = 13, z0 = 8, z1 = 21;','const W = 21, z0 = 10, z1 = 31;')
+          # Align the billboard with the elevated course just like its supporting structure.
+          replace(p,"key: 'turn', tl: [x - wx * W, y - wy * W, z1], tr: [x + wx * W, y + wy * W, z1], bl: [x - wx * W, y - wy * W, z0], cx: x, cy: y, cz: (z0 + z1) / 2", "key: 'turn', tl: [x - wx * W, y - wy * W, z1 + tr.heightAt(x,y)], tr: [x + wx * W, y + wy * W, z1 + tr.heightAt(x,y)], bl: [x - wx * W, y - wy * W, z0 + tr.heightAt(x,y)], cx: x, cy: y, cz: (z0 + z1) / 2 + tr.heightAt(x,y)")
+          p=Path('src/game/hud3d.ts')
+          replace(p,'  // wrong way','''  // Advance warning of the next significant bend, independent of roadside visibility.
+            const tr=race.track;
+            if (race.phase==='racing' && !k.finished && k.wrongWayTimer<1) {
+              const i=k.idx, ahead=Math.min(24,Math.max(10,Math.round(Math.abs(k.speed)/9)));
+              const j=(i+ahead)%tr.n;
+              const bend=Math.atan2(tr.tx[i]*tr.ty[j]-tr.ty[i]*tr.tx[j],tr.tx[i]*tr.tx[j]+tr.ty[i]*tr.ty[j]);
+              if (Math.abs(bend)>0.48) {
+                const x=W/2,y=H*0.15;
+                d.roundRect(x-120*u,y-10*u,240*u,58*u,12*u,argb('#172440',0.85));
+                text(d,assets,bend>0?'RIGHT TURN':'LEFT TURN',x,y,34*u,0.5);
+              }
+            }
+            // wrong way''')
+          p=Path('src/game/tracks.ts')
+          replace(p,'const amplitude=Math.min(80,len*0.115);','const amplitude=Math.min(65,len*0.085);')
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
