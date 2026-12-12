@@ -1327,6 +1327,37 @@ jobs:
           console.log('Touch hit regression passed for four landscape viewports');
           ''')
           PY
+      - name: Playtest correction - forgiving cornering, broad roads and accessible items
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p,a,b):
+              s=p.read_text()
+              assert s.count(a)==1, f'{p}: {a}'
+              p.write_text(s.replace(a,b))
+          p=Path('src/game/race.ts')
+          replace(p,'const response = target === 0 ? 30 : 22;','const response = target === 0 ? 20 : 7;')
+          replace(p,'(1.12 - 0.28 * Math.min(1, Math.abs(f) / maxS))','(0.68 - 0.29 * Math.min(1, Math.abs(f) / maxS))')
+          replace(p,'const limit=(k.drift!==0?520:445)/Math.max(45,f);','const limit=(k.drift!==0?380:185)/Math.max(45,f);')
+          replace(p,'local ? (0.38 * k.drift + 0.58 * inp.steer)','local ? (0.42 * k.drift + 0.62 * inp.steer)')
+          replace(p,'Math.hypot(k.x - b.x, k.y - b.y) < 9 && k.z < 16','Math.hypot(k.x - b.x, k.y - b.y) < 15 && k.z < 16')
+          replace(p,'this.boxTimers[i] = 3;','this.boxTimers[i] = 1.5;')
+          p=Path('src/game/tracks.ts')
+          replace(p,'export const CUPS = [','''// Wide arcade lanes with proportionally scaled bend clearance.
+          for(const t of TRACKS){
+            t.halfWidth=Math.round(t.halfWidth*1.55);
+            t.points=t.points.map(([x,y])=>[x*1.35,y*1.35]);
+            t.lakes=t.lakes?.map(l=>({...l,points:l.points.map(([x,y])=>[x*1.35,y*1.35])}));
+            t.itemRows=Array.from({length:12},(_,i)=>(i+0.5)/12);
+          }
+          export const CUPS = [''')
+          p=Path('src/game/track.ts')
+          replace(p,'for (const lat of [-0.75, -0.38, 0, 0.38, 0.75])','for (const lat of [-0.84,-0.63,-0.42,-0.21,0,0.21,0.42,0.63,0.84])')
+          replace(p,'return a*(42+20*Math.sin(x/190)+14*Math.cos(y/165)+8*Math.sin((x+y)/125))+bank;','return a*(26+9*Math.sin(x/250)+7*Math.cos(y/220)+4*Math.sin((x+y)/190))+bank*0.25;')
+          p=Path('src/rive3d/gpuMesh.ts')
+          replace(p,'const inst = [k.x, k.y, k.z, facing,','const inst = [k.x, k.y, k.z + 1.25, facing,')
+          replace(p,'const roll = bankRoll*0.72-(k.steerVis || 0)*0.045+(k.drift?-k.drift*0.065:0);','const roll = bankRoll*0.18-(k.steerVis || 0)*0.025+(k.drift?-k.drift*0.04:0);')
+          PY
       - run: npx tsx scripts/touch-regression.ts
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
