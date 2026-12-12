@@ -1729,6 +1729,94 @@ jobs:
           ''')
           PY
       - run: npx tsx scripts/menu-layout.ts
+      - name: Twelve-racer local grids and extended technical circuits
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/ui/menus.ts')
+          s=p.read_text()
+          a=s.index('    return CHARACTERS.filter((c) => !exclude.includes(c.id)).slice(0, count)',s.index('private botPlayers'))
+          b=s.index('\n',a)
+          s=s[:a]+'''    const roster=CHARACTERS.filter(c=>!exclude.includes(c.id));
+              const reserves=['Rook','Nova','Blaze','Storm','Echo','Scout'];
+              return Array.from({length:count},(_,i)=>{
+                const c=roster[i%roster.length];
+                return {id:'bot_'+c.id+'_'+i,name:i<roster.length?c.name:reserves[(i-roster.length)%reserves.length],char:c.id,control:'bot' as const,localIndex:-1};
+              });'''+s[b:]
+          s=s.replace('this.botPlayers([me.char], 7)','this.botPlayers([me.char], 11)').replace('this.botPlayers([me.char, p2.char], 6)','this.botPlayers([me.char, p2.char], 10)')
+          s=s.replace('const pts = [15,12,10,8,6,4,2,1];','const pts = [25,20,16,13,11,9,7,5,4,3,2,1];')
+          s=s.replace('17 * u, 0, COL.ink);','17 * u, 0, COL.ink);')
+          p.write_text(s)
+          p=Path('src/game/tracks.ts')
+          s=p.read_text()
+          a='export const CUPS = ['
+          assert s.count(a)==1
+          s=s.replace(a,'''// Extend the proven road geometry before inserting gentle S-bends in long segments.
+          for(const t of TRACKS){
+            const scale=1.30;
+            const points=t.points.map(([x,y]):[number,number]=>[x*scale,y*scale]);
+            t.lakes=t.lakes?.map(l=>({...l,points:l.points.map(([x,y]):[number,number]=>[x*scale,y*scale])}));
+            const extended:[number,number][]=[];
+            for(let i=0;i<points.length;i++){
+              const p=points[i],q=points[(i+1)%points.length];
+              extended.push(p);
+              const dx=q[0]-p[0],dy=q[1]-p[1],len=Math.hypot(dx,dy);
+              if(i===0||i===points.length-1||len<Math.max(560,t.halfWidth*6))continue;
+              const amp=Math.min(65,len*0.085);
+              const candidate:[number,number][]=[[0.24,0],[0.42,1],[0.64,-0.65],[0.82,0]].map(([f,o])=>[p[0]+dx*f-dy/len*amp*o,p[1]+dy*f+dx/len*amp*o]);
+              const clearance=t.halfWidth*2+t.theme.offroadWidth*2+35;
+              function distToSegment(v:[number,number],a:[number,number],b:[number,number]){
+                const x=b[0]-a[0],y=b[1]-a[1],d=x*x+y*y;
+                const f=Math.max(0,Math.min(1,((v[0]-a[0])*x+(v[1]-a[1])*y)/Math.max(1,d)));
+                return Math.hypot(v[0]-a[0]-f*x,v[1]-a[1]-f*y);
+              }
+              if(candidate.every(v=>points.every((a,j)=>j===i||j===(i+1)%points.length||j===(i+points.length-1)%points.length||distToSegment(v,a,points[(j+1)%points.length])>clearance)))extended.push(...candidate);
+            }
+            t.points=extended;
+            t.itemRows=Array.from({length:16},(_,i)=>(i+0.5)/16);
+          }
+          export const CUPS = [''')
+          p.write_text(s)
+          p=Path('src/game/track.ts')
+          s=p.read_text()
+          a=s.index("    if (['harbour','speedway','alpine','midnight','castle'].includes(def.id))")
+          b=s.index('    // decorations outside the drivable area',a)
+          s=s[:a]+'''    // Choose four separated low-curvature approach zones with an optional side lane.
+              for(const fraction of [0.18,0.39,0.61,0.82]){
+                let best=-1,bestScore=-Infinity;
+                for(let offset=-Math.floor(n*0.045);offset<=Math.floor(n*0.045);offset++){
+                  const i=(Math.floor(n*fraction)+offset+n)%n;
+                  const a=(i+n-5)%n,b=(i+5)%n;
+                  const alignment=this.tx[a]*this.tx[b]+this.ty[a]*this.ty[b];
+                  if(alignment<0.96)continue;
+                  const score=alignment-Math.abs(offset)*0.0001;
+                  if(score>bestScore){bestScore=score;best=i;}
+                }
+                if(best>=0){
+                  const p=this.pointAt(best,(fraction<0.5?-1:1)*this.halfW*0.25);
+                  this.jumpPanels.push({...p,dirX:this.tx[best],dirY:this.ty[best],index:best});
+                }
+              }
+          '''+s[b:]
+          p.write_text(s)
+          Path('scripts/expanded-grid.ts').write_text('''import assert from 'node:assert/strict';
+          import {Race} from '../src/game/race';
+          import {Kart} from '../src/game/kart';
+          import {TRACKS} from '../src/game/tracks';
+          import {CHARACTERS} from '../src/game/characters';
+          for(const track of TRACKS){
+            const race=new Race({track,laps:1,difficulty:'medium',mode:'race',items:true,seed:123});
+            for(let i=0;i<12;i++)race.addKart(new Kart('r'+i,'Racer '+i,CHARACTERS[i%CHARACTERS.length],'bot'),i);
+            assert.equal(new Set(race.karts.map(k=>k.id)).size,12);
+            for(let i=0;i<12;i++)for(let j=0;j<i;j++)assert.ok(Math.hypot(race.karts[i].x-race.karts[j].x,race.karts[i].y-race.karts[j].y)>race.karts[i].radius+race.karts[j].radius,'Overlapping starting slots');
+            assert.ok(race.track.jumpPanels.length>=2,track.id+' insufficient safe ramps');
+            for(let i=0;i<3600;i++)race.update(1/60,new Map());
+            assert.ok(race.karts.every(k=>Number.isFinite(k.x)&&Number.isFinite(k.y)&&Number.isFinite(k.speed)),track.id+' invalid physics');
+            console.log(track.id,'12-racer simulation, ramps:',race.track.jumpPanels.length);
+          }
+          ''')
+          PY
+      - run: npx tsx scripts/expanded-grid.ts
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
