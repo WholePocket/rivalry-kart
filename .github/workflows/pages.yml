@@ -1632,6 +1632,103 @@ jobs:
           s=s.replace('py + ph - 22 * u, 13 * u, 0.5, sel === i','py + ph - 18 * u, Math.min(13*u,(pw-8*u)/(Math.max(1,t.name.length)*0.76)), 0.5, sel === i')
           p.write_text(s)
           PY
+      - name: Royal responsive menu system and layout regression
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/ui/rui.ts')
+          s=p.read_text()
+          for a,b in [("#4f8dff","#8055af"),("#1f4fd0","#503477"),("#12307c","#27183e"),("#ff5a4a","#c99c58"),("#d81e1e","#946831"),("#7a1010","#503416"),("#0b1f5a","#28173f"),("#06102a","#140d24"),("#dfe8ff","#eadff5"),("#9ab4f0","#b49acb"),("#ffae00","#d9af54"),("#ffe066","#f4dc91")]:
+              s=s.replace(a,b)
+          s=s.replace('const th = Math.min(h * 0.5, 34 * this.u);','const th = Math.min(h * 0.5, 34 * this.u, (w-18*this.u)/Math.max(1,this.textW(label,1)));')
+          p.write_text(s)
+          Path('src/ui/royalLayout.ts').write_text('''export function driverLayout(w:number,h:number,u:number){
+            const gap=12*u, margin=24*u, top=110*u, bottom=h-24*u;
+            const infoW=Math.min(w*0.31,360*u), gx=margin;
+            const cw=(w-2*margin-infoW-4*gap)/4, ch=(bottom-top-76*u-gap)/2;
+            return {gap,top,bottom,infoW,gx,cw,ch,px:w-margin-infoW,ph:bottom-top-76*u};
+          }
+          export function courseLayout(w:number,h:number,u:number){
+            const gap=12*u, top=110*u, footer=112*u, cw=(w-48*u-3*gap)/4;
+            return {gap,top,cw,ch:h-top-footer, x:24*u, footer};
+          }
+          ''')
+          p=Path('src/ui/menus.ts')
+          s="import { driverLayout, courseLayout } from './royalLayout';\n"+p.read_text()
+          a=s.index('      const infoW = 320 * u, gap = 14 * u;',s.index('private pickCharacter'))
+          b=s.index('      CHARACTERS.forEach',a)
+          s=s[:a]+'''      const {infoW,gap,cw,ch,gx,top:gy,px,ph,bottom}=driverLayout(w,h,u);
+          '''+s[b:]
+          a=s.index('          this.portrait(c.id, px, py, pw, pw,',s.index('private pickCharacter'))
+          b=s.index('          if (taken)',a)
+          s=s[:a]+'''          const labelH=22*u;
+                    this.portrait(c.id,px,py,pw,Math.max(1,ph-labelH),sel===c.id,'sel_'+c.id);
+                    this.ui.label(c.name,px+pw/2,py+ph-labelH+2*u,Math.min(17*u,pw/(c.name.length*0.78)),0.5,sel===c.id?argb('#5a2a00'):COL.ink);
+          '''+s[b:]
+          a=s.index('      const px = gx + 4 * (cw + gap)',s.index('private pickCharacter'))
+          b=s.index('    }, () => (two && player',a)
+          s=s[:a]+'''      this.ui.panel(px,gy,infoW,ph);
+                const c=charById(sel);
+                const nameH=Math.min(28*u,(infoW-18*u)/Math.max(1,this.ui.textW(c.name.toUpperCase(),1)));
+                this.ui.text(c.name.toUpperCase(),px+infoW/2,gy+12*u,nameH,0.5);
+                const statTop=gy+ph*0.56, statStep=ph*0.095;
+                this.kartTurntable(sel,px+infoW/2,statTop-8*u,Math.min(infoW*0.65,ph*0.42));
+                const stats:[string,number][]=[['SPEED',c.topSpeed],['ACCEL',c.accel],['HANDLING',c.handling],['WEIGHT',c.weight]];
+                stats.forEach(([lab,v],i)=>{
+                  const sy=statTop+i*statStep, barX=px+infoW*0.45, barW=infoW*0.48;
+                  this.ui.label(lab,px+12*u,sy,Math.min(14*u,statStep*0.55),0);
+                  d.roundRect(barX,sy,barW,statStep*0.48,4*u,argb('#d8cbe9'));
+                  d.roundRect(barX,sy,barW*v/5,statStep*0.48,4*u,argb('#b38637'));
+                });
+                this.ui.button('ok','SELECT RACER',w/2-160*u,bottom-54*u,320*u,50*u,confirm,{primary:true});
+          '''+s[b:]
+          # Four large course cards at a time, grouped by cup.
+          a=s.index('    const best = bestTimes();',s.index('private pickTrack('))
+          s=s[:a]+s[a:].replace('    const best = bestTimes();','    let page=Math.floor(sel/4);\n    const best = bestTimes();',1)
+          a=s.index('      const cols=4,gap=8*u,rows=',s.index('private pickTrack('))
+          b=s.index('      TRACKS.forEach',a)
+          s=s[:a]+'''      const {gap,top:gy,cw,ch,x:gx}=courseLayout(w,h,u);
+                const visible=TRACKS.slice(page*4,page*4+4);
+          '''+s[b:]
+          a=s.index('      TRACKS.forEach((t, i) => {',s.index('private pickTrack('))
+          b=s.index('      let x = w / 2 - 420 * u;',a)
+          s=s[:a]+'''      visible.forEach((t,j)=>{
+                  const i=page*4+j,x=gx+j*(cw+gap),y=gy;
+                  this.ui.card('t_'+t.id,x,y,cw,ch,sel===i,(px,py,pw,ph)=>{
+                    const labelH=42*u;
+                    this.courseMap(t,px,py,pw,Math.max(1,ph-labelH));
+                    this.ui.label(t.name,px+pw/2,py+ph-labelH+7*u,Math.min(18*u,pw/(t.name.length*0.78)),0.5,COL.ink);
+                    if(mode==='timetrial'&&best[t.id])this.ui.label('BEST '+formatTime(best[t.id]),px+pw/2,py+8*u,11*u,0.5,COL.white);
+                  },()=>{if(sel===i)go();else sel=i;},()=>{sel=i;});
+                });
+                const ry=gy+ch+8*u, count=Math.ceil(TRACKS.length/4);
+                this.ui.button('prev','<',24*u,ry,60*u,38*u,()=>{page=(page+count-1)%count;sel=page*4;});
+                this.ui.button('next','>',w-84*u,ry,60*u,38*u,()=>{page=(page+1)%count;sel=page*4;});
+                this.ui.label((CUPS[page]?.name??'COURSES')+'  '+(page+1)+'/'+count,w/2,ry+6*u,18*u,0.5,COL.white);
+          '''+s[b:]
+          # Keep controls available without occupying the course preview area.
+          a=s.index('      let x = w / 2 - 420 * u;',s.index('private pickTrack('))
+          b=s.index("    }, () => this.pickCharacter(mode,",a)
+          s=s[:a]+'''      this.ui.button('go','LET S RACE',w/2-130*u,h-50*u,260*u,42*u,go,{primary:true});
+                this.ui.seg('laps',100*u,h-49*u,38*u,[3,5],profile.laps,v=>v+' LAP',v=>{profile.laps=v;saveProfile();},80*u);
+                if(mode!=='timetrial')this.ui.seg('items',w-282*u,h-49*u,38*u,[true,false],profile.items,v=>v?'ITEMS ON':'ITEMS OFF',v=>{profile.items=v;saveProfile();},120*u);
+                if(mode==='versus')this.ui.button('bots',profile.bots2p?'BOTS ON':'BOTS OFF',w-245*u,ry,145*u,38*u,()=>{profile.bots2p=!profile.bots2p;saveProfile();});
+          '''+s[b:]
+          p.write_text(s)
+          Path('scripts/menu-layout.ts').write_text('''import assert from 'node:assert/strict';
+          import {driverLayout,courseLayout} from '../src/ui/royalLayout';
+          for(const [w,h] of [[640,360],[780,360],[932,430],[1024,768],[1280,760]]){
+            const u=Math.min(w/1280,h/760),d=driverLayout(w,h,u),c=courseLayout(w,h,u);
+            assert.ok(d.cw>=64&&d.ch>=48);
+            assert.ok(d.gx+4*d.cw+3*d.gap<d.px);
+            assert.ok(d.top+2*d.ch+d.gap<d.bottom);
+            assert.ok(c.x+4*c.cw+3*c.gap<=w);
+            assert.ok(c.ch>=80&&c.top+c.ch<h);
+            console.log('Menu geometry passed',w,h);
+          }
+          ''')
+          PY
+      - run: npx tsx scripts/menu-layout.ts
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
