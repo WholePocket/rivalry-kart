@@ -1594,6 +1594,44 @@ jobs:
             // Hand-built architectural silhouettes, with bounded static mesh complexity.''')
           p.write_text(s)
           PY
+      - name: Responsive championship and twelve-course menus
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/ui/menus.ts')
+          s=p.read_text()
+          a=s.index('      const bw = 480 * u, bh = 66 * u, top = h / 2 - 170 * u;',s.index('private pickCup()'))
+          b=s.index("    }, () => this.pickCharacter('gp'));",a)
+          s=s[:a]+'''      const pw=Math.min(w-32*u,960*u), px=(w-pw)/2;
+                const top=108*u, bottom=h-16*u, footer=56*u;
+                const rowH=(bottom-top-footer)/CUPS.length;
+                const bh=Math.min(48*u,rowH*0.48), bw=pw-36*u;
+                this.ui.panel(px,top,pw,bottom-top);
+                CUPS.forEach((c,i)=>{
+                  const y=top+8*u+i*rowH;
+                  this.ui.button('cup'+i,c.name.toUpperCase(),(w-bw)/2,y,bw,bh,()=>this.startGP(i),{primary:i===0});
+                  c.tracks.forEach((id,j)=>{
+                    const name=trackById(id).name;
+                    const col=j%2, row=Math.floor(j/2), cell=bw/2;
+                    const size=Math.min(13*u,cell/(Math.max(1,name.length)*0.76));
+                    this.ui.label(name,px+18*u+cell*(col+0.5),y+bh+4*u+row*15*u,size,0.5,COL.ink);
+                  });
+                });
+                const fy=bottom-footer+5*u;
+                this.ui.label('LAPS',w/2-150*u,fy+13*u,15*u,0);
+                this.ui.seg('laps',w/2-72*u,fy,40*u,[3,5],profile.laps,String,v=>{profile.laps=v;saveProfile();},72*u);
+          '''+s[b:]
+          a=s.index('      const cols = 4, gap = 16 * u;',s.index('private pickTrack('))
+          b=s.index('      TRACKS.forEach',a)
+          s=s[:a]+'''      const cols=4,gap=8*u,rows=Math.ceil(TRACKS.length/cols);
+                const gy=102*u, ch=Math.min(126*u,(h-gy-136*u-(rows-1)*gap)/rows);
+                const cw=Math.min(250*u,(w-44*u-(cols-1)*gap)/cols);
+                const gx=(w-cols*cw-(cols-1)*gap)/2;
+          '''+s[b:]
+          s=s.replace('const ry = gy + 2 * (ch + gap) + 6 * u;','const ry = gy + rows * (ch + gap) + 6 * u;')
+          s=s.replace('py + ph - 22 * u, 13 * u, 0.5, sel === i','py + ph - 18 * u, Math.min(13*u,(pw-8*u)/(Math.max(1,t.name.length)*0.76)), 0.5, sel === i')
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
