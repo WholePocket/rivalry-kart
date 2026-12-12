@@ -148,6 +148,54 @@ jobs:
           }
           ''')
           PY
+      - name: Refine steering, camera, racing scenery and boost sections
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p, old, new):
+              s = p.read_text()
+              assert s.count(old) == 1, f'Unexpected source: {p}: {old[:80]}'
+              p.write_text(s.replace(old, new))
+          p = Path('src/game/kart.ts')
+          replace(p, '  steerVis = 0;', '  steerSmooth = 0;\n  steerVis = 0;')
+          p = Path('src/game/race.ts')
+          replace(p, '    k.input = inp;', '''    if (k.control === 'local' && !k.finished) {
+              const target = clamp(inp.steer, -1, 1);
+              const response = target === 0 ? 15 : 11;
+              k.steerSmooth += (target - k.steerSmooth) * (1 - Math.exp(-response * dt));
+              if (Math.abs(k.steerSmooth) < 0.015) k.steerSmooth = 0;
+              inp = { ...inp, steer: k.steerSmooth };
+            }
+            k.input = inp;''')
+          replace(p, 'let turn: number;', '''let turn: number;
+                const local = k.control === 'local' && !k.finished;
+                const handling = local ? (0.91 - 0.13 * Math.min(1, Math.abs(f) / maxS)) : 1;''')
+          replace(p, 'turn = turnRate * (0.62 * k.drift + 0.5 * inp.steer);', 'turn = turnRate * (local ? (0.48 * k.drift + 0.65 * inp.steer) : (0.62 * k.drift + 0.5 * inp.steer));')
+          replace(p, 'turn = turnRate * inp.steer * (k.z > 0 ? 0.6 : 1);', 'turn = turnRate * handling * inp.steer * (k.z > 0 ? 0.6 : 1);')
+          replace(p, 'l *= Math.exp(-(offroad ? 7 : 9) * tr.def.theme.grip * dt);', 'l *= Math.exp(-(offroad ? 7 : local ? 12 : 9) * tr.def.theme.grip * dt);')
+          replace(p, 'k.vx *= 0.82; k.vy *= 0.82;', 'k.vx *= 0.9; k.vy *= 0.9;\n                k.drift = 0; k.driftCharge = 0;')
+          p = Path('src/rive3d/render.ts')
+          replace(p, 'k.drift * 0.2', 'k.drift * 0.11')
+          replace(p, 'Math.min(1, dt * 4));', '(1 - Math.exp(-6 * dt)));')
+          replace(p, 'dist = 36 - this.boost * 4, height = 13, pitch = 0.2;', 'dist = 40 - this.boost * 4, height = 17, pitch = 0.23;')
+          replace(p, 'Math.min(1, dt * 10);', '(1 - Math.exp(-14 * dt));')
+          replace(p, 'this.fov = 1.05 + this.boost * 0.12;', 'this.fov = 1.10 + this.boost * 0.10;')
+          p = Path('src/game/tracks.ts')
+          replace(p, 't.theme.fogFar *= 1.15;', '''t.theme.fogFar *= 1.15;
+            t.theme.turnSigns = true;
+            if (!t.dash) t.dash = [[0.30, 0], [0.66, 0]];
+            if (t.id === 'circuit' || t.id === 'plains') {
+              t.theme.edgeLine = '#fff5dc';
+              t.theme.curbColors = ['#f8f4e8', '#e74238'];
+              t.theme.adBoards = true;
+            }
+            if (t.id === 'beach') t.theme.props = ['palm', 'flag', 'bush'];
+            if (t.id === 'ice') t.theme.wallColors = ['#8cb9dc'];''')
+          p = Path('src/rive3d/scene.ts')
+          replace(p, '16.5, 4, 4.5, shadeHex(col, 0.18)', '16.5, 4, 6.5, shadeHex(col, 0.18)')
+          replace(p, '1.2, 1.2, 5, col, shadeHex(col, -0.2)', '1.5, 1.5, 7, col, shadeHex(col, -0.2)')
+          replace(p, "th.walls === 'rail' ? [3.6] : [2.2, 4.2]", "th.walls === 'rail' ? [3.2, 5.4] : [2.2, 5.2]")
+          PY
       - run: npx tsx scripts/barriers.ts
       - run: npm test
       - run: npm run build
