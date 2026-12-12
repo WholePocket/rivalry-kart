@@ -360,6 +360,81 @@ jobs:
           p = Path('src/rive3d/render.ts')
           replace(p, "k.driftCharge > 1.0 ? (Math.random() < 0.5 ? '#ff7a20' : '#ffd040')", "k.driftCharge > 1.5 ? '#e08aff' : k.driftCharge > 1.0 ? (Math.random() < 0.5 ? '#ff7a20' : '#ffd040')")
           PY
+      - name: High-speed chicanes, obstacles and scenic depth
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p, old, new):
+              s = p.read_text()
+              assert s.count(old) == 1, f'Unexpected source: {p}: {old[:80]}'
+              p.write_text(s.replace(old, new))
+          p = Path('src/game/tracks.ts')
+          replace(p, 'export const CUPS = [', '''// High-speed technical sections: alternate offsets on the longest straights.
+          for (const t of TRACKS) {
+            const original = t.points;
+            const segments = original.map((a,i) => {
+              const b = original[(i+1)%original.length];
+              return {i, length: Math.hypot(b[0]-a[0],b[1]-a[1])};
+            }).sort((a,b)=>b.length-a.length);
+            const chosen = new Set(segments.filter(s=>s.i!==0 && s.i!==original.length-1 && s.length>520).slice(0,2).map(s=>s.i));
+            const next: [number,number][] = [];
+            for (let i=0;i<original.length;i++) {
+              const a=original[i], b=original[(i+1)%original.length];
+              next.push(a);
+              if (!chosen.has(i)) continue;
+              const dx=b[0]-a[0], dy=b[1]-a[1], len=Math.hypot(dx,dy);
+              const nx=-dy/len, ny=dx/len;
+              const amplitude=Math.min(80,len*0.115);
+              for (const [f,side] of [[0.26,0],[0.42,1],[0.60,-1],[0.76,0]]) {
+                next.push([a[0]+dx*f+nx*amplitude*side,a[1]+dy*f+ny*amplitude*side]);
+              }
+            }
+            t.points=next;
+            const kind: ObstacleKind = t.id==='ice'||t.id==='alpine' ? 'iceblock' : t.id==='castle' ? 'thwomp' : 'pipe';
+            t.obstacles=[...(t.obstacles??[]), [0.21,-0.36,kind],[0.25,0.36,kind],[0.55,0.28,kind],[0.76,-0.32,kind]];
+            t.theme.fogFar *= 1.22;
+            if (t.theme.hills !== 'none') t.theme.fogNear *= 1.10;
+          }
+          export const CUPS = [''')
+          p = Path('src/game/race.ts')
+          replace(p, 'maxSpeed: 120', 'maxSpeed: 150')
+          replace(p, 'maxSpeed: 140', 'maxSpeed: 180')
+          replace(p, 'maxSpeed: 160', 'maxSpeed: 210')
+          replace(p, 'const turnRate = (2.0 + 0.17 * ch.handling)', 'const turnRate = (2.30 + 0.19 * ch.handling)')
+          replace(p, 'const sp = 290;', 'const sp = 370;')
+          replace(p, 'Math.min(320, sp + 60 * dt)', 'Math.min(420, sp + 75 * dt)')
+          p = Path('src/game/ai.ts')
+          replace(p, 'const turnRate = (2.0 + 0.17 * k.char.handling) * 0.88;', 'const turnRate = (2.30 + 0.19 * k.char.handling) * 0.88;')
+          replace(p, 'fwd > 0 && fwd < 70', 'fwd > 0 && fwd < 100')
+          replace(p, 'Math.abs(side) < 16', 'Math.abs(side) < 20')
+          p = Path('src/game/track.ts')
+          replace(p, 'for (let i = 0; i < n; i += 4) {', 'for (let i = 0; i < n; i += 3) {')
+          replace(p, '0.8 + rnd() * 0.6', '0.85 + rnd() * 0.85')
+          p = Path('src/rive3d/scene.ts')
+          replace(p, 'const count = 22;', 'const count = 34;')
+          replace(p, 'const rr = R + rnd() * 420;', 'const rr = R + rnd() * 620;')
+          replace(p, 'const size = 140 + rnd() * 160;', 'const size = 170 + rnd() * 220;')
+          replace(p, "if (['circuit', 'plains', 'beach', 'choco', 'ice'].includes(tr.def.id))", "if (['circuit', 'plains', 'beach', 'choco', 'ice', 'harbour', 'speedway', 'alpine'].includes(tr.def.id))")
+          replace(p, 'for (let i = 0; i < 16; i++) {', 'for (let i = 0; i < 24; i++) {')
+          replace(p, '  // ---------------------------------------------------------------- clouds (Rive) on a sky ring', '''  // Large themed landmark structures outside the racing corridor.
+            if (th.hills !== 'none') {
+              for (let a=0;a<4;a++) {
+                const i=Math.floor((a+0.4)*n/4)%n;
+                const side=a%2===0?1:-1;
+                const p=tr.pointAt(i,side*(lim+135));
+                if (onCourse(p.x,p.y,lim+70)) continue;
+                if (th.hills==='snow' || th.hills==='jagged') {
+                  B.hill(p.x,p.y,50,85,th.hillColor,th.hillTop,th.hills,0);
+                } else {
+                  const col=th.hills==='island'?'#e5cba1':'#c1c9d9';
+                  B.box(p.x,p.y,0,tr.tx[i],tr.ty[i],32,32,45,col,shadeHex(col,-0.18));
+                  B.box(p.x,p.y,45,tr.tx[i],tr.ty[i],38,38,5,'#b54c42','#80332e');
+                  B.prism(p.x,p.y,50,12,20,8,'#71352e','#c65848','#9a4238');
+                }
+              }
+            }
+          // ---------------------------------------------------------------- clouds (Rive) on a sky ring''')
+          PY
       - run: npx tsx scripts/barriers.ts
       - run: npm test
       - run: npm run build
