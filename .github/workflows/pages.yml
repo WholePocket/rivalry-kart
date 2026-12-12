@@ -1860,6 +1860,62 @@ jobs:
           ''')
           PY
       - run: npx tsx scripts/pack-pace.ts
+      - name: Royal Coast foundation - continuous coastal terrain and shorelines
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/rive3d/gpuMesh.ts')
+          s=p.read_text()
+          a=s.index('// Decorative water coves outside the entire track corridor.')
+          b=s.index('// shoulders',a)
+          s=s[:a]+'''// Royal Coast: low-cost coastal landscape, outside the protected road corridor.
+            if(id==='harbour'){
+              const protectedWidth=hw+cw+bandW+28;
+              // A coarse distance field, sampled against every centreline point.
+              // Shared vertices keep adjacent terrain tiles continuous.
+              const step=42, margin=720;
+              const x0=Math.floor((tr.minX-margin)/step)*step,y0=Math.floor((tr.minY-margin)/step)*step;
+              const cols=Math.ceil((tr.maxX+margin-x0)/step),rows=Math.ceil((tr.maxY+margin-y0)/step);
+              const nodes:{x:number,y:number,d:number,z:number}[][]=[];
+              for(let iy=0;iy<=rows;iy++){
+                const row:typeof nodes[number]=[];
+                for(let ix=0;ix<=cols;ix++){
+                  const x=x0+ix*step,y=y0+iy*step;
+                  let dist=Infinity;
+                  for(let j=0;j<n;j+=3)dist=Math.min(dist,Math.hypot(x-tr.x[j],y-tr.y[j]));
+                  const d=dist-protectedWidth;
+                  const coast=155+65*Math.sin(x/210)+45*Math.cos(y/180);
+                  const inland=Math.max(0,Math.min(1,(d-70)/140));
+                  const hill=(16+28*(0.5+0.5*Math.sin(x/110)*Math.cos(y/135)))*inland;
+                  row.push({x,y,d,z:d>coast?0.025:Math.max(0.03,hill)});
+                }
+                nodes.push(row);
+              }
+              for(let iy=0;iy<rows;iy++)for(let ix=0;ix<cols;ix++){
+                const q=[nodes[iy][ix],nodes[iy][ix+1],nodes[iy+1][ix+1],nodes[iy+1][ix]];
+                if(q.some(v=>v.d<step*1.6))continue;
+                const x=(q[0].x+q[2].x)/2,y=(q[0].y+q[2].y)/2;
+                const d=q.reduce((a,v)=>a+v.d,0)/4;
+                const coast=155+65*Math.sin(x/210)+45*Math.cos(y/180);
+                const shore=d-coast;
+                const land=shore<0;
+                const color=land?(shore>-55?'#f4dfa9':'#91b66d'):(shore<45?'#72d8cf':shore<125?'#32b7c5':'#187ca8');
+                const verts=q.flatMap(v=>[v.x,v.y,land?v.z:0.035]);
+                W.poly(verts,color,land?(shore>-55?MAT.sand:MAT.grass):MAT.water);
+              }
+            }
+            '''+s[b:]
+          p.write_text(s)
+          p=Path('src/game/tracks.ts')
+          s=p.read_text()
+          a='export const CUPS = ['
+          assert s.count(a)==1
+          s=s.replace(a,'''for(const t of TRACKS)if(t.id==='harbour'){
+            Object.assign(t.theme,{skyTop:'#229ddd',skyHorizon:'#e4faf1',fog:'#c3e6e8',ground:'#ead3a0',band:'#e9cc94',hillColor:'#4b8e59',hillTop:'#91bc72'});
+          }
+          export const CUPS = [''')
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
