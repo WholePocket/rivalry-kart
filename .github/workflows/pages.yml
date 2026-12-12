@@ -5,23 +5,42 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
+    steps:
+      - name: Fetch pinned MIT-licensed Dariokart source
+        uses: actions/checkout@v4
+        with:
+          repository: pedromassango/dariokart
+          ref: 5989989c3724163fc43836990eb9040b8aa3599c
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Preserve license and provenance
+        run: |
+          cp LICENSE dist/LICENSE.txt
+          printf '%s\n' 'Based on Dariokart by Pedro Massango, MIT license.' 'Source: https://github.com/pedromassango/dariokart/tree/5989989c3724163fc43836990eb9040b8aa3599c' > dist/credits.txt
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: .
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
