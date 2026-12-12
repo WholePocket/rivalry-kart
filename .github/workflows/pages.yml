@@ -728,6 +728,72 @@ jobs:
             }
             // Near-road visual references''')
           PY
+      - name: Refine sustained drift corners and environmental detail
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p, old, new):
+              s=p.read_text()
+              assert s.count(old)==1, f'Unexpected source: {p}: {old[:80]}'
+              p.write_text(s.replace(old,new))
+          p=Path('src/game/track.ts')
+          replace(p,'  bankAt(i: number): number {','''  bankAt(i: number): number {
+              let sum=0;
+              for(let k=-6;k<=6;k+=3) sum+=this.rawBankAt((i+k+this.n)%this.n);
+              return sum/5;
+            }
+            private rawBankAt(i: number): number {''')
+          replace(p,'const a=(i-7+this.n)%this.n,b=(i+7)%this.n;', 'const a=(i-10+this.n)%this.n,b=(i+10)%this.n;')
+          p=Path('src/game/race.ts')
+          replace(p,'k.driftCharge = Math.min(2, k.driftCharge + dt * (Math.sign(inp.steer) === k.drift ? 1.5 : 0.6));','''const bankBonus=1+Math.min(0.35,Math.abs(tr.bankAt(k.idx))*1.3);
+                  k.driftCharge = Math.min(2, k.driftCharge + dt * bankBonus * (Math.sign(inp.steer) === k.drift ? 1.5 : 0.6));''')
+          p=Path('src/rive3d/gpuMesh.ts')
+          replace(p,'  // Fine road texture, shoulder rumble strips and dark tire marks, following the terrain.','''  // Longitudinal surface details and high contrast outside edges.
+            for(let i=0;i<n;i++){
+              if(th.roadStyle==='rainbow') continue;
+              for(const s of [-1,1]){
+                const l=s*(hw-2.4);
+                strip(i,l-0.7,l+0.7,0.21,'#f5e5b2',MAT.lit);
+                if(i%4<2){
+                  const a=s*(hw+cw*0.5);
+                  strip(i,a-0.7,a+0.7,0.82,shadeHex(th.curbColors[i%th.curbColors.length],0.18),MAT.lit);
+                }
+              }
+              if(i%5<2 && th.roadStyle!=='planks'){
+                strip(i,-0.45,0.45,0.19,shadeHex(th.road,0.16),MAT.road);
+              }
+            }
+            // Fine road texture, shoulder rumble strips and dark tire marks, following the terrain.''')
+          p=Path('src/rive3d/scene.ts')
+          replace(p,'  // Signature set pieces. All supports sit outside the drivable corridor.','''  // Track-specific scenery clusters, placed outside the racing corridor.
+            for(let a=0;a<6;a++){
+              const i=Math.floor(n*(a+0.5)/6),side=a%2?1:-1;
+              const p=tr.pointAt(i,side*(lim+65));
+              if(onCourse(p.x,p.y,lim+36)) continue;
+              const tx=tr.tx[i],ty=tr.ty[i];
+              if(tr.def.id==='harbour'||tr.def.id==='beach'){
+                for(let k=0;k<3;k++){
+                  const x=p.x+tx*k*25,y=p.y+ty*k*25;
+                  if(onCourse(x,y,lim+20)) continue;
+                  const c=['#c66c42','#367d9e','#e4b957'][k];
+                  B.box(x,y,0,tx,ty,22,13,12,shadeHex(c,0.2),c);
+                }
+              }else if(tr.def.id==='castle'){
+                B.prism(p.x,p.y,0,18,48,8,'#b99dcc','#83739a');
+                B.prism(p.x,p.y,48,21,8,8,'#c6a052','#79539c');
+              }else if(tr.def.id==='midnight'||tr.def.id==='rainbow'){
+                B.box(p.x,p.y,0,tx,ty,14,14,70,'#c480ff','#402d78');
+                B.box(p.x,p.y,68,tx,ty,18,18,4,'#f4caff','#9b55d0');
+              }else if(tr.def.id==='alpine'||tr.def.id==='ice'){
+                B.box(p.x,p.y,0,tx,ty,26,20,13,'#f0f5fc','#765846');
+                B.box(p.x,p.y,13,tx,ty,30,24,4,'#ffffff','#b7cce0');
+              }else if(tr.def.id==='speedway'||tr.def.id==='circuit'){
+                B.box(p.x,p.y,0,tx,ty,52,20,12,'#d5dce7','#66758a');
+                B.box(p.x,p.y,12,tx,ty,56,22,3,'#e64b42','#a42d27');
+              }
+            }
+            // Signature set pieces. All supports sit outside the drivable corridor.''')
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
