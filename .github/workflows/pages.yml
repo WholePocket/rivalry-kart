@@ -1358,6 +1358,79 @@ jobs:
           replace(p,'const inst = [k.x, k.y, k.z, facing,','const inst = [k.x, k.y, k.z + 1.25, facing,')
           replace(p,'const roll = bankRoll*0.72-(k.steerVis || 0)*0.045+(k.drift?-k.drift*0.065:0);','const roll = bankRoll*0.18-(k.steerVis || 0)*0.025+(k.drift?-k.drift*0.04:0);')
           PY
+      - name: Vehicle contact physics and collision recovery
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/game/race.ts')
+          s=p.read_text()
+          a=s.index('      const vn = (k.vx * q.nx + k.vy * q.ny) * side;') if '      const vn = (k.vx * q.nx + k.vy * q.ny) * side;' in s else s.index('const vn = (k.vx * q.nx + k.vy * q.ny) * side;')
+          b=s.index("k.surface = 'wall';",a)
+          s=s[:a]+'''const inwardX=-q.nx*side, inwardY=-q.ny*side;
+              this.resolveContact(k,inwardX,inwardY,0.30,0.88,true);
+              '''+s[b:]
+          a=s.index('const ux = dx / (d || 1), uy = dy / (d || 1);')
+          b=s.index("if (k.bumpCooldown <= 0)",a)
+          s=s[:a]+'''const ux = d>0.001?dx/d:-Math.cos(k.heading), uy=d>0.001?dy/d:-Math.sin(k.heading);
+                k.x = o.x + ux*(minD+0.2); k.y = o.y + uy*(minD+0.2);
+                this.resolveContact(k,ux,uy,0.42,0.80,false);
+                '''+s[b:]
+          anchor='  private containKart(k: Kart) {'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'''  private resolveContact(k:Kart,nx:number,ny:number,restitution:number,friction:number,wall:boolean) {
+              const vn=k.vx*nx+k.vy*ny;
+              if(vn>=0) return;
+              const impact=-vn;
+              const tx=-ny,ty=nx;
+              let tangent=(k.vx*tx+k.vy*ty)*friction;
+              // A direct hit gets a modest sideways exit rather than repeated forward impacts.
+              if(impact>12 && Math.abs(tangent)<8){
+                const tr=this.track;
+                const forward=tr.tx[k.idx]*tx+tr.ty[k.idx]*ty;
+                tangent=(forward>=0?1:-1)*Math.min(16,impact*0.24);
+              }
+              const rebound=Math.min(38,impact*restitution);
+              k.vx=tx*tangent+nx*rebound;
+              k.vy=ty*tangent+ny*rebound;
+              if(impact>8){
+                const desired=Math.atan2(k.vy,k.vx);
+                const delta=wrapAngle(desired-k.heading);
+                k.heading=wrapAngle(k.heading+clamp(delta,-1.25,1.25)*(wall?0.88:0.72));
+                k.drift=0; k.driftCharge=0;
+                k.steerSmooth*=0.35;
+              }
+              k.speed=Math.max(0,k.vx*Math.cos(k.heading)+k.vy*Math.sin(k.heading));
+              if(impact>35 && k.z<=0.05 && k.vz<=0){
+                k.z=0.01; k.vz=Math.min(20,impact*0.16);
+              }
+              if(impact>18&&k.bumpCooldown<=0){this.sfx('bump',k);k.bumpCooldown=0.3;}
+            }
+
+            private containKart(k: Kart) {''')
+          p.write_text(s)
+          Path('scripts/contact-regression.ts').write_text('''import assert from 'node:assert/strict';
+          import {Race} from '../src/game/race';
+          import {Kart} from '../src/game/kart';
+          import {TRACKS} from '../src/game/tracks';
+          import {CHARACTERS} from '../src/game/characters';
+          for(const track of TRACKS){
+            const race=new Race({track,laps:3,difficulty:'medium',mode:'race',items:false,seed:123});
+            const k=new Kart('contact','Contact',CHARACTERS[0],'local');
+            race.addKart(k,0);
+            const contact=(race as unknown as {resolveContact:(k:Kart,nx:number,ny:number,r:number,f:number,w:boolean)=>void}).resolveContact.bind(race);
+            for(const [vx,vy] of [[-100,0],[-20,90],[-5,30],[10,20]]){
+              k.vx=vx;k.vy=vy;k.heading=Math.atan2(vy,vx);k.z=0;k.vz=0;
+              contact(k,1,0,0.3,0.88,true);
+              assert.ok(k.vx>=0,'Contact must not preserve inward velocity');
+              assert.ok(Math.hypot(k.vx,k.vy)<=Math.hypot(vx,vy)+0.01,'Impact must not add horizontal energy');
+              assert.ok(Number.isFinite(k.heading)&&Number.isFinite(k.speed));
+              if(vx>=0)assert.equal(k.vx,vx,'Separating motion must remain unchanged');
+            }
+          }
+          console.log('Contact rebound and energy tests passed');
+          ''')
+          PY
+      - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
@@ -1380,10 +1453,10 @@ jobs:
             browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
             const page=await browser.newPage({viewport:{width:780,height:360},deviceScaleFactor:2,isMobile:true,hasTouch:true});
             const errors=[];
-            page.on('pageerror',e=>errors.push(e.message));
+            page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.message)});
             page.on('console',m=>{if(m.type()==='error'&&m.text().includes('frame error'))errors.push(m.text())});
             await page.goto('http://127.0.0.1:4175/?quick=circuit&mode=race');
-            await page.waitForFunction(()=>window.dariokart?.app.session?.race.phase==='racing',{},{timeout:90000});
+            try { await page.waitForFunction(()=>window.dariokart?.app.session?.race.phase==='racing',{},{timeout:90000}); } catch(e) { console.log('BOOT DIAGNOSTICS',await page.evaluate(()=>({boot:document.getElementById('boot')?.textContent,phase:window.dariokart?.app.session?.race.phase,gpu:!!window.dariokart?.app.gpu})),errors); await page.screenshot({path:'mobile-race-smoke.png'}); throw e; }
             await page.waitForFunction(()=>window.dariokart.menus.touchRegions?.length>=4);
             const cdp=await page.context().newCDPSession(page);
             const controls=await page.evaluate(()=>window.dariokart.menus.touchRegions);
