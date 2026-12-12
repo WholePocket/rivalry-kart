@@ -891,6 +891,38 @@ jobs:
           p=Path('src/rive3d/render.ts')
           replace(p,'pitch-this.roadPitch*0.38-this.pitchSmooth','pitch-this.roadPitch*0.25-this.pitchSmooth')
           PY
+      - name: Responsive drift initiation and controlled corner speed
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p,a,b):
+              s=p.read_text()
+              assert s.count(a)==1, f'{p}: {a}'
+              p.write_text(s.replace(a,b))
+          p=Path('src/game/race.ts')
+          replace(p,'if (k.hopping && k.z <= 0 && grounded) {','''// Permit a held drift button to engage when steering begins after landing.
+              if (k.control === 'local' && grounded && inp.hop && k.drift === 0 && !k.hopping && Math.abs(inp.steer)>0.35 && f>45) {
+                k.drift=Math.sign(inp.steer);
+                k.driftCharge=0;
+                this.sfx('driftStart',k);
+              }
+              if (k.hopping && k.z <= 0 && grounded) {''')
+          replace(p,'if (local && k.drift===0 && Math.abs(inp.steer)<0.025) turn=0;','''if (local && k.drift===0 && Math.abs(inp.steer)<0.025) turn=0;
+                // High-speed turn rate is bounded by the available grip, without auto-steering.
+                if (local && grounded && f>45) {
+                  const limit=(k.drift!==0?480:390)/Math.max(45,f);
+                  turn=clamp(turn,-limit,limit);
+                }''')
+          replace(p,'k.speed = f;\n    k.x += k.vx * dt;','''k.speed = f;
+            // Avoid excessive lateral velocity from the preceding turn or impact.
+            if (k.control==='local' && grounded && !stunned) {
+              const lateral=-k.vx*ny+k.vy*nx;
+              const cap=Math.max(5,Math.abs(f)*(k.drift!==0?0.15:0.07));
+              const correction=lateral-clamp(lateral,-cap,cap);
+              k.vx+=ny*correction; k.vy-=nx*correction;
+            }
+            k.x += k.vx * dt;''')
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
