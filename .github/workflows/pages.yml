@@ -1430,6 +1430,71 @@ jobs:
           console.log('Contact rebound and energy tests passed');
           ''')
           PY
+      - name: Sprung chassis, progressive traction and momentum
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p,a,b):
+              s=p.read_text()
+              assert s.count(a)==1, (str(p),a)
+              p.write_text(s.replace(a,b))
+          Path('src/game/chassis.ts').write_text('''export interface Chassis { compression:number; springVelocity:number; pitch:number; roll:number; grip:number; }
+          export function updateChassis(s:Chassis,dt:number,forwardAccel:number,lateralAccel:number,gripTarget:number,grounded:boolean,landingSpeed:number){
+            const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
+            if(landingSpeed>0)s.springVelocity=Math.min(28,s.springVelocity+landingSpeed*0.18);
+            const target=grounded?0.22:0;
+            s.springVelocity+=((target-s.compression)*155-s.springVelocity*23)*dt;
+            s.compression=clamp(s.compression+s.springVelocity*dt,0,0.95);
+            if(s.compression===0||s.compression===0.95)s.springVelocity*=0.35;
+            const response=1-Math.exp(-8*dt);
+            s.pitch+=(clamp(-forwardAccel*0.00055,-0.065,0.065)-s.pitch)*response;
+            s.roll+=(clamp(-lateralAccel*0.00055,-0.09,0.09)-s.roll)*response;
+            s.grip+=(gripTarget-s.grip)*(1-Math.exp(-5*dt));
+          }
+          ''')
+          p=Path('src/game/kart.ts')
+          replace(p,'  steerSmooth = 0;','  chassis = {compression:0.22,springVelocity:0,pitch:0,roll:0,grip:1};\n  steerSmooth = 0;')
+          p=Path('src/game/race.ts')
+          s=p.read_text()
+          s="import { updateChassis } from './chassis';\n"+s
+          p.write_text(s)
+          replace(p,'    const grounded = k.z <= 0;','''    const grounded = k.z <= 0;
+              const priorF=f, priorL=l, priorHeading=k.heading;
+              let landingSpeed=0;
+              const gripTarget=grounded?Math.max(0.42,tr.def.theme.grip*(offroad?0.68:1)):0.12;
+              updateChassis(k.chassis,dt,0,0,gripTarget,grounded,0);''')
+          replace(p,'l *= Math.exp(-(offroad ? 11 : local ? 22 : 15) * Math.max(0.65,tr.def.theme.grip) * dt);','l *= Math.exp(-(offroad ? 8 : local ? 15 : 13) * k.chassis.grip * dt);')
+          replace(p,'k.z = 0; k.vz = 0;\n        l *= 0.55;','landingSpeed=Math.max(0,-k.vz);\n        k.z = 0; k.vz = 0;\n        l *= 0.72;\n        if(landingSpeed>45) f*=0.97;')
+          replace(p,'    // recompose velocity in new heading frame','''    // Preserve some world-space momentum instead of instantly rotating the velocity with the chassis.
+              const yaw=wrapAngle(k.heading-priorHeading);
+              const carry=(k.z>0?0.85:k.drift!==0?0.40:0.13);
+              const slip=yaw*carry;
+              const beforeF=f,beforeL=l;
+              f=beforeF*Math.cos(slip)+beforeL*Math.sin(slip);
+              l=beforeL*Math.cos(slip)-beforeF*Math.sin(slip);
+              updateChassis(k.chassis,dt,(f-priorF)/Math.max(dt,0.001),(l-priorL+f*yaw)/Math.max(dt,0.001),gripTarget,k.z<=0,landingSpeed);
+              // recompose velocity in new heading frame''')
+          p=Path('src/rive3d/gpuMesh.ts')
+          replace(p,'const roll = bankRoll*0.18-(k.steerVis || 0)*0.025+(k.drift?-k.drift*0.04:0);','''const roll = bankRoll*0.18+k.chassis.roll;
+              // Conservative clearance for tilted chassis: keep the low wheel edge above the road.
+              const clearance=1.25+Math.abs(roll)*5+Math.abs(k.chassis.pitch)*8-k.chassis.compression*0.45;''')
+          replace(p,'const inst = [k.x, k.y, k.z + 1.25, facing,','const inst = [k.x, k.y, k.z + clearance, facing,')
+          replace(p,'const pitch = -Math.atan(slope) - 0.12 * Math.min(1, Math.max(0, k.z) / 4);','const pitch = -Math.atan(slope) + k.chassis.pitch - 0.12 * Math.min(1, Math.max(0, k.z) / 4);')
+          Path('scripts/chassis-regression.ts').write_text('''import assert from 'node:assert/strict';
+          import {updateChassis} from '../src/game/chassis';
+          const s={compression:0.22,springVelocity:0,pitch:0,roll:0,grip:1};
+          updateChassis(s,1/60,0,0,1,true,90);
+          assert.ok(s.compression>0.22);
+          for(let i=0;i<180;i++)updateChassis(s,1/60,0,0,1,true,0);
+          assert.ok(Math.abs(s.compression-0.22)<0.01);
+          for(let i=0;i<60;i++)updateChassis(s,1/60,100,200,0.5,true,0);
+          assert.ok(s.pitch<0&&s.roll<0&&s.grip<0.55&&s.grip>=0.5);
+          for(let i=0;i<60;i++)updateChassis(s,1/60,0,0,0.12,false,0);
+          assert.ok(s.grip<0.15&&s.compression<0.01);
+          console.log('Suspension settling, weight transfer and traction transition checks passed');
+          ''')
+          PY
+      - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
       - run: npx tsx scripts/elevation.ts
