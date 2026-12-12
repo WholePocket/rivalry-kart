@@ -794,34 +794,6 @@ jobs:
             }
             // Signature set pieces. All supports sit outside the drivable corridor.''')
           PY
-      - name: Tactical rivals and racing presentation
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          def replace(p,old,new):
-              s=p.read_text()
-              assert s.count(old)==1, f'Unexpected source: {p}: {old[:80]}'
-              p.write_text(s.replace(old,new))
-          p=Path('src/game/ai.ts')
-          replace(p,'ai.laneTimer = 2 + Math.random() * 4;', 'ai.laneTimer = 1.4 + Math.random() * 2.5;')
-          replace(p,'if (fwd > 8 && fwd < 48 && Math.abs(side) < 13 && k.speed > o.speed - 8) {','if (fwd > 8 && fwd < 80 && Math.abs(side) < 18 && k.speed > o.speed - 12) {')
-          replace(p,'lat += (side >= 0 ? -1 : 1) * 20 * sk.precision;', '''const passSide=side>=0?-1:1;
-                  lat += passSide * 27 * sk.precision;
-                  ai.laneOffset=clamp(ai.laneOffset+passSide*dt*0.8,-0.45,0.45);''')
-          replace(p,"return race.track.speedHint[(k.idx + 8) % race.track.n] > 0.9 || k.surface === 'offroad';","return (race.track.speedHint[(k.idx + 8) % race.track.n] > 0.92 && race.track.speedHint[(k.idx + 16) % race.track.n] > 0.85) || k.surface === 'offroad';")
-          replace(p,'f < 120 && Math.abs(s) < 8','f < 155 && Math.abs(s) < 10')
-          replace(p,'f < -10 && f > -60 && Math.abs(s) < 8','f < -10 && f > -85 && Math.abs(s) < 10')
-          replace(p,'return k.place > 2;','return k.place > 2 && others.some(o=>o.raceDist>k.raceDist && !o.finished);')
-          p=Path('src/rive3d/render.ts')
-          replace(p,'    // impact burst the moment a kart is hit','''    // Small contact dust and boost trails give nearby motion cues.
-              if(k.z<=0 && k.speed>70 && Math.random()<dt*18){
-                const side=Math.random()<0.5?-1:1;
-                spark({x:bx+rx*side*4,y:by+ry*side*4,z:0.5,vx:-cx*15,vy:-cy*15,vz:4,life:0.22,color:argb('#a6a8ae',0.35),size:0.8,grow:2});
-              }
-              // impact burst the moment a kart is hit''')
-          p=Path('src/game/session.ts')
-          replace(p,'speed01: Math.max(0, Math.min(1, Math.abs(p1.speed) / max)),','speed01: Math.max(0, Math.min(1, Math.pow(Math.abs(p1.speed) / max,0.75))),')
-          PY
       - name: Rebalance playtest handling and rival difficulty
         run: |
           python3 - <<'PY'
@@ -845,12 +817,10 @@ jobs:
           replace(p,'turn *= 1 + Math.abs(tr.bankAt(k.idx))*(k.drift!==0?2.4:1.1);','turn *= 1 + Math.abs(tr.bankAt(k.idx))*(k.drift!==0?0.85:0.35);')
           replace(p,'f -= (rise / 16) * 150 * dt;','f -= clamp(rise / 16,-0.35,0.35) * 65 * dt;')
           replace(p,'k.z=0.1; k.vz=105;', 'k.z=0.1; k.vz=70;')
-          replace(p,'k.vz = 58; k.z = 0.01;', 'k.vz = 38; k.z = 0.01;')
           p=Path('src/game/ai.ts')
           replace(p,'pace: 1.00, precision: 0.88, line: 0.75, mistakes: 0.045','pace: 0.94, precision: 0.85, line: 0.75, mistakes: 0.065')
           replace(p,'pace: 1.08, precision: 0.97, line: 0.92, mistakes: 0.008','pace: 1.00, precision: 0.94, line: 0.92, mistakes: 0.018')
           replace(p,'(2.30 + 0.19 * k.char.handling) * 0.88','(2.10 + 0.17 * k.char.handling) * 0.88')
-          replace(p,'lat += passSide * 27 * sk.precision;','lat += passSide * 20 * sk.precision;')
           p=Path('src/game/track.ts')
           replace(p,'return a*(52+24*Math.sin(x/165)+18*Math.cos(y/130)+10*Math.sin((x+y)/95))+bank;','return a*(42+20*Math.sin(x/190)+14*Math.cos(y/165)+8*Math.sin((x+y)/125))+bank;')
           p=Path('src/rive3d/render.ts')
