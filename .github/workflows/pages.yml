@@ -54,6 +54,101 @@ jobs:
               document.addEventListener('visibilitychange', () => { if (document.hidden) reset(); });""".replace('\n          ', '\n'))
           PY
       - run: npm ci
+      - name: Expand courses and prevent cross-track shortcuts
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p, old, new):
+              s = p.read_text()
+              assert s.count(old) == 1, f'Unexpected source: {p}: {old[:80]}'
+              p.write_text(s.replace(old, new))
+          p = Path('src/game/tracks.ts')
+          replace(p, 'export const CUPS = [', '''// Rivalry Kart: larger circuits, wider racing lanes, compact runoff and visible barriers.
+          for (const t of TRACKS) {
+            const scale = 1.35;
+            const expand = ([x, y]: [number, number]): [number, number] => [500 + (x - 500) * scale, 500 + (y - 500) * scale];
+            t.points = t.points.map(expand);
+            t.lakes = t.lakes?.map(l => ({ ...l, points: l.points.map(expand) }));
+            t.halfWidth = Math.round(t.halfWidth * 1.18);
+            t.theme.offroadWidth = Math.min(t.theme.offroadWidth, t.theme.edge === 'fall' ? 12 : 18);
+            if (t.theme.walls === 'none') t.theme.walls = t.id === 'ice' ? 'rail' : 'fence';
+            if (t.id === 'beach') { t.theme.walls = 'rail'; t.theme.wallColors = ['#e8d9ac']; }
+            t.theme.fogFar *= 1.15;
+            t.itemRows = [...new Set([...t.itemRows, 0.94])].sort((a, b) => a - b);
+          }
+
+          export const CUPS = [''')
+          p = Path('src/game/track.ts')
+          replace(p, "else surface = th.walls === 'rail' ? 'wall' : th.edge;", "else surface = 'wall';")
+          p = Path('src/game/race.ts')
+          replace(p, 'const surf = tr.query(k.x, k.y, this.qi);', 'const surf = tr.classify(k.x, k.y, tr.nearestLocal(k.x, k.y, k.idx, 12), this.qi);')
+          start = '    // boundaries\n'
+          end = '    this.updateProgress(k, dt);\n    this.useItemIfPressed(k, inp);'
+          s = p.read_text()
+          a = s.index(start)
+          b = s.index(end, a)
+          s = s[:a] + '''    // Keep each kart within its current section, never snap to a neighboring loop.
+              this.containKart(k);
+              const safe = tr.classify(k.x, k.y, tr.nearestLocal(k.x, k.y, k.idx, 12));
+              if (safe.surface === 'road' || safe.surface === 'curb') k.lastSafeIdx = safe.index;
+
+          ''' + s[b:]
+          p.write_text(s)
+          replace(p, '  private updateProgress(k: Kart, dt: number) {', '''  private containKart(k: Kart) {
+              const tr = this.track;
+              const i = tr.nearestLocal(k.x, k.y, k.idx, 12);
+              const q = tr.classify(k.x, k.y, i, this.qi);
+              const limit = tr.halfW + tr.def.theme.curbWidth + tr.def.theme.offroadWidth - k.radius;
+              if (Math.abs(q.lateral) <= limit) { k.surface = q.surface; return; }
+              const side = Math.sign(q.lateral);
+              const excess = Math.abs(q.lateral) - limit;
+              k.x -= q.nx * side * (excess + 0.1);
+              k.y -= q.ny * side * (excess + 0.1);
+              const vn = (k.vx * q.nx + k.vy * q.ny) * side;
+              if (vn > 0) {
+                k.vx -= 1.25 * vn * q.nx * side;
+                k.vy -= 1.25 * vn * q.ny * side;
+                k.vx *= 0.82; k.vy *= 0.82;
+                if (vn > 20 && k.bumpCooldown <= 0) { this.sfx('bump', k); k.bumpCooldown = 0.3; }
+              }
+              k.surface = 'wall';
+            }
+
+            private updateProgress(k: Kart, dt: number) {''')
+          replace(p, '    this.collideKarts();', '    this.collideKarts();\n    for (const k of this.karts) if (k.control !== "remote" && k.fallTimer <= 0) this.containKart(k);')
+          replace(p, 'k.idx = tr.nearestLocal(k.x, k.y, k.idx);', 'k.idx = tr.nearestLocal(k.x, k.y, k.idx, 12);')
+          for f in ['src/rive3d/render.ts', 'src/rive3d/gpuMesh.ts']:
+              replace(Path(f), 'const bandW = fall ? th.offroadWidth : 46;', 'const bandW = th.offroadWidth;')
+          replace(Path('src/rive3d/scene.ts'), "const off = th.walls === 'rail' ? hw + cw + 1 : lim;", "const off = lim;")
+          # Prevent regression: simulate a kart being pushed through the boundary at each track.
+          Path('scripts/barriers.ts').write_text('''import { Race } from '../src/game/race';
+          import { Kart, emptyInput } from '../src/game/kart';
+          import { TRACKS } from '../src/game/tracks';
+          import { CHARACTERS } from '../src/game/characters';
+          for (const def of TRACKS) {
+            const race = new Race({ track: def, laps: 3, difficulty: 'medium', mode: 'race', items: false, seed: 123 });
+            const tr = race.track;
+            for (const idx of [0, Math.floor(tr.n / 4), Math.floor(tr.n / 2), Math.floor(tr.n * 3 / 4)]) {
+              for (const side of [-1, 1]) {
+                const k = new Kart('test', 'Test', CHARACTERS[0], 'local');
+                race.karts.length = 0;
+                race.addKart(k, 0);
+                k.idx = idx; k.uidx = idx; k.lastSafeIdx = idx;
+                const limit = tr.halfW + def.theme.curbWidth + def.theme.offroadWidth - k.radius;
+                const p = tr.pointAt(idx, side * (limit + 8));
+                k.x = p.x; k.y = p.y; k.heading = Math.atan2(tr.ny[idx] * side, tr.nx[idx] * side);
+                k.vx = tr.nx[idx] * side * 100; k.vy = tr.ny[idx] * side * 100;
+                race.phase = 'racing';
+                race.update(1 / 60, new Map([[k.id, emptyInput()]]));
+                const q = tr.classify(k.x, k.y, tr.nearestLocal(k.x, k.y, idx, 12));
+                if (Math.abs(q.lateral) > limit + 0.5 || k.fallTimer > 0) throw new Error(def.id + ' barrier failed');
+              }
+            }
+            console.log(def.id + ': barrier checks passed');
+          }
+          ''')
+          PY
+      - run: npx tsx scripts/barriers.ts
       - run: npm test
       - run: npm run build
       - name: Preserve license and provenance
