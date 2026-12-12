@@ -1152,6 +1152,74 @@ jobs:
           }
           export const CUPS = [''')
           PY
+      - name: Detailed architectural environments and layered roadside landmarks
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/rive3d/scene.ts')
+          s=p.read_text()
+          anchor='// Original themed landmarks at separated, safe roadside locations.'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'''// Hand-built architectural silhouettes, with bounded static mesh complexity.
+            for(let j=0;j<12;j++){
+              const i=Math.floor(n*(j+0.52)/12),side=j%2===0?1:-1;
+              const id=tr.def.id, p=tr.pointAt(i,side*(lim+145));
+              if(onCourse(p.x,p.y,lim+95)) continue;
+              const tx=tr.tx[i],ty=tr.ty[i],x=p.x,y=p.y;
+              const box=(a:number,b:number,z:number,l:number,w:number,h:number,top:string,wall:string)=>{
+                B.box(x+a*tx-b*ty,y+a*ty+b*tx,z,tx,ty,l,w,h,top,wall);
+              };
+              if(id==='castle'){
+                // Terraced stone temple and carved column silhouettes.
+                box(0,0,0,72,62,8,'#c5b797','#827f65');
+                box(0,0,8,58,49,8,'#d2c3a0','#94886b');
+                box(0,0,16,42,36,18,'#d8cbaa','#a19a79');
+                box(0,0,34,30,28,14,'#d9d0a6','#8a8a6c');
+                for(const a of [-22,22]) for(const b of [-17,17]){
+                  B.prism(x+a*tx-b*ty,y+a*ty+b*tx,16,4,22,8,'#e4d6ab','#9d9275');
+                }
+                box(0,0,48,22,20,5,'#e4d4a5','#a28f65');
+              }else if(id==='harbour'||id==='beach'){
+                // Coastal village with colourful shutters and tiered terracotta roofs.
+                for(const a of [-25,25]){
+                  box(a,0,0,35,25,24,'#ffefd5',j%2?'#ecc087':'#f4ded3');
+                  box(a,0,24,39,29,4,'#d88b58','#a84d39');
+                  box(a,0,28,28,18,4,'#edb57d','#b95f43');
+                  for(const b of [-13,13]) for(const c of [-9,9]){
+                    box(a+c,b,9,6,1,9,'#245f75','#326f84');
+                  }
+                }
+              }else if(id==='alpine'||id==='ice'){
+                // Layered snow roofs, timber lodge, clustered conifer silhouettes.
+                box(0,0,0,45,34,21,'#d6c4ac','#825b48');
+                box(0,0,21,49,38,4,'#ffffff','#d0e3f3');
+                box(0,0,25,36,26,4,'#ffffff','#c8ddf1');
+                box(0,0,29,20,12,4,'#f7fbff','#d9e8f4');
+                for(const a of [-37,37]){
+                  const px=x+a*tx,py=y+a*ty;
+                  B.prism(px,py,0,3,19,6,'#9c846e','#624b3d');
+                  for(let k=0;k<3;k++) B.prism(px,py,10+k*9,13-k*3,12,7,'#e0f1f7','#327b69');
+                }
+              }else if(id==='midnight'||id==='rainbow'){
+                // Neon skyline: building shoulders, window grids and rooftop lights.
+                const h=70+(j%4)*18;
+                box(0,0,0,36,30,h,'#51486e','#292a47');
+                box(0,0,h,26,22,9,'#68628b','#413859');
+                for(let k=0;k<Math.floor(h/13)-1;k++) for(const a of [-11,0,11]){
+                  box(a,-15.2,8+k*13,5,0.7,6,'#9fe3fd',k%3===0?'#e9a4ef':'#66a4ce');
+                  box(a,15.2,8+k*13,5,0.7,6,'#9fe3fd','#66a4ce');
+                }
+                box(0,0,h+9,4,4,13,'#f9dbff','#bd79e5');
+              }else{
+                // Grandstand with tiered seating and a roof canopy.
+                for(let k=0;k<4;k++) box(0,k*5,0,68,8,7+k*4,'#c7d7e4',k%2?'#7949aa':'#527cb7');
+                for(const a of [-30,30]) box(a,11,0,3,3,32,'#d9e6ed','#72849b');
+                box(0,11,32,72,30,4,'#e8e4ff','#5a3985');
+              }
+            }
+            // Original themed landmarks at separated, safe roadside locations.''')
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
