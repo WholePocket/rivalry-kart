@@ -985,6 +985,42 @@ jobs:
               s=s.replace(a,b)
           p.write_text(s)
           PY
+      - name: Royal victory celebration and responsive trophy presentation
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/ui/menus.ts')
+          s=p.read_text()
+          changes=[
+            ("audio.playSfx(myRank <= 3 ? 'finishWin' : 'finishLose');","audio.playSfx(myRank <= 3 ? 'finishWin' : 'finishLose');\n    const celebrationStart=performance.now();"),
+            ("if (myRank <= 3) this.app.assets.draw(this.ui.d, 'trophy', 'Trophy', w / 2, 130 * u, 190 * u, { anchorY: 0, inputs: { rank: myRank } });","""const d=this.ui.d;
+                const elapsed=(performance.now()-celebrationStart)/1000;
+                if(myRank<=3){
+                  const palette=myRank===1?['#ffd45a','#ac70e8','#fff1ba','#d9a33f']:['#e2e8f0','#b992e7','#ffffff','#d3a879'];
+                  const count=myRank===1?40:24;
+                  for(let j=0;j<count;j++){
+                    const phase=(elapsed*(0.10+(j%5)*0.025)+j*0.173)%1;
+                    const x=w*(0.035+0.93*((j*0.61803398875)%1))+Math.sin(elapsed*1.6+j)*9*u;
+                    const y=h*phase;
+                    const alpha=Math.min(0.85,phase*6,(1-phase)*6);
+                    const r=(2.5+j%4)*u;
+                    d.roundRect(x,y,r,r*1.8,1*u,argb(palette[j%4],alpha));
+                  }
+                  const size=Math.min(190*u,h*0.25);
+                  const pulse=1+0.025*Math.sin(elapsed*3);
+                  this.app.assets.draw(d,'trophy','Trophy',w/2,125*u,size*pulse,{anchorY:0,inputs:{rank:myRank}});
+                }"""),
+            ("const pw = 220 * u;\n      order.slice(0, 3).forEach","const pw = Math.min(220*u,(w-100*u)/3,Math.max(80*u,(h*0.44-115*u)));\n      order.slice(0, 3).forEach"),
+            ("this.ui.panel(x, y, pw, 230 * u);","this.ui.panel(x, y, pw, pw+10*u);"),
+            ("this.portrait(p.char, x + 40 * u, y + 14 * u, pw - 80 * u, pw - 80 * u, true, 'pod_' + p.id);","this.portrait(p.char,x+pw*0.18,y+10*u,pw*0.64,pw*0.64,true,'pod_'+p.id);"),
+            ("y + pw - 64 * u, 30 * u, 0.5","y + pw * 0.72, Math.min(30*u,pw*0.17), 0.5"),
+            ("y + pw - 18 * u, 13 * u, 0.5, COL.ink","y + pw * 0.91, Math.min(13*u,pw*0.085), 0.5, COL.ink"),
+          ]
+          for a,b in changes:
+              assert s.count(a)==1,a
+              s=s.replace(a,b)
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
