@@ -644,6 +644,90 @@ jobs:
           p=Path('src/game/ai.ts')
           replace(p,'const ahead = Math.round(3 + Math.max(0, k.speed) / 20);','const ahead = Math.round(4 + Math.max(0, k.speed) / 17);')
           PY
+      - name: Signature course environments and jump sections
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p, old, new):
+              s=p.read_text()
+              assert s.count(old)==1, f'Unexpected source: {p}: {old[:80]}'
+              p.write_text(s.replace(old,new))
+          p=Path('src/game/tracks.ts')
+          replace(p,'export const CUPS = [','''// Hand-authored signature layouts for the Royal Rivalry Cup.
+          const signature: Record<string,[number,number][]> = {
+            harbour: [[140,1300],[140,720],[300,520],[140,320],[350,100],[980,100],[1240,290],[1240,600],[1010,760],[730,760],[560,930],[780,1130],[1260,1130],[1390,1400],[900,1610],[350,1560]],
+            speedway: [[140,1300],[140,350],[320,120],[1200,120],[1440,350],[1440,720],[1250,890],[880,890],[700,1060],[880,1230],[1440,1230],[1440,1510],[1160,1720],[370,1720]],
+            alpine: [[140,1550],[140,400],[330,160],[800,160],[970,350],[800,560],[490,560],[350,760],[540,970],[1050,970],[1260,760],[1480,900],[1480,1370],[1150,1660],[650,1690]],
+            midnight: [[140,1460],[140,350],[360,100],[850,100],[1050,280],[850,470],[500,470],[370,670],[550,880],[1110,880],[1370,650],[1570,900],[1570,1380],[1280,1640],[420,1640]],
+          };
+          for(const t of TRACKS) {
+            if(signature[t.id]) {
+              t.points=signature[t.id].map(([x,y])=>[x*1.28,y*1.28]);
+              t.itemRows=[0.10,0.26,0.45,0.65,0.84];
+              t.dash=[[0.18,0],[0.58,0]];
+              t.obstacles=[[0.34,-0.42,'pipe'],[0.37,0.42,'pipe'],[0.73,0.3,t.id==='alpine'?'iceblock':'pipe']];
+            }
+            if(t.id==='castle'){
+              t.name="Dee's Royal Fortress";
+              t.theme.wallColors=['#a9a5bd','#77758e'];
+              t.theme.curbColors=['#a05ac9','#f5d479'];
+            }
+          }
+          export const CUPS = [''')
+          p=Path('src/game/track.ts')
+          replace(p,'  readonly dashPanels: DashPanel[] = [];','  readonly dashPanels: DashPanel[] = [];\n  readonly jumpPanels: DashPanel[] = [];')
+          replace(p,'    // decorations outside the drivable area','''    // Dedicated launch ramps, using a track-relative location.
+              if (['harbour','speedway','alpine','midnight','castle'].includes(def.id)) {
+                const i=Math.floor(n*0.18);
+                const p=this.pointAt(i,0);
+                this.jumpPanels.push({...p,dirX:this.tx[i],dirY:this.ty[i],index:i});
+              }
+              // decorations outside the drivable area''')
+          p=Path('src/game/race.ts')
+          replace(p,'    // obstacles\n    for (const o of tr.obstacles)', '''    // Launch ramps: existing gravity and landing physics remain in control.
+              for (const ramp of tr.jumpPanels) {
+                if (k.z<=0.05 && k.vz<=0 && k.speed>65 && Math.hypot(k.x-ramp.x,k.y-ramp.y)<18 && k.vx*ramp.dirX+k.vy*ramp.dirY>40) {
+                  k.z=0.1; k.vz=105; k.drift=0; k.driftCharge=0;
+                  this.sfx('hop',k);
+                }
+              }
+              // obstacles
+              for (const o of tr.obstacles)''')
+          p=Path('src/rive3d/gpuMesh.ts')
+          replace(p,'  // walls, pipes, slabs','''  // Visible ramp wedge with brightly coloured approach markings.
+            for(const ramp of tr.jumpPanels){
+              const tx=ramp.dirX,ty=ramp.dirY,nx=-ty,ny=tx;
+              const pt=(f:number,l:number,z:number)=>[ramp.x+tx*f+nx*l,ramp.y+ty*f+ny*l,z];
+              roadPoly([...pt(-18,-20,0.22),...pt(8,-20,4),...pt(8,20,4),...pt(-18,20,0.22)],'#df993c',MAT.lit);
+              roadPoly([...pt(-9,-18,1.7),...pt(-4,-18,2.5),...pt(-4,18,2.5),...pt(-9,18,1.7)],'#fff1ae',MAT.glow);
+              roadPoly([...pt(3,-18,3.3),...pt(7,-18,3.9),...pt(7,18,3.9),...pt(3,18,3.3)],'#fff1ae',MAT.glow);
+            }
+            // walls, pipes, slabs''')
+          p=Path('src/rive3d/scene.ts')
+          replace(p,'  // Near-road visual references','''  // Signature set pieces. All supports sit outside the drivable corridor.
+            if (['castle','harbour','alpine','midnight','speedway'].includes(tr.def.id)) {
+              const castle=tr.def.id==='castle', alpine=tr.def.id==='alpine', night=tr.def.id==='midnight';
+              const stone=castle?'#b3a6cd':alpine?'#829eb9':night?'#7542ad':'#d8c7a7';
+              const roof=castle?'#923baf':night?'#c865fa':'#a95744';
+              const at=Math.floor(n*0.42);
+              for(let j=-5;j<=5;j++){
+                const i=(at+j+n)%n;
+                for(const side of [-1,1]){
+                  const p=tr.pointAt(i,side*(lim+5));
+                  B.box(p.x,p.y,0,tr.tx[i],tr.ty[i],9,5,32,stone,shadeHex(stone,-0.2));
+                }
+                B.box(tr.x[i],tr.y[i],32,tr.tx[i],tr.ty[i],9,(lim+8)*2,5,roof,stone);
+              }
+              for(const i of [(at-8+n)%n,(at+8)%n]){
+                for(const side of [-1,1]){
+                  const p=tr.pointAt(i,side*(lim+13));
+                  B.prism(p.x,p.y,0,10,49,8,roof,stone);
+                  B.prism(p.x,p.y,49,13,7,8,roof,shadeHex(roof,-0.2));
+                }
+              }
+            }
+            // Near-road visual references''')
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
