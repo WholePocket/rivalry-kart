@@ -1220,6 +1220,49 @@ jobs:
             // Original themed landmarks at separated, safe roadside locations.''')
           p.write_text(s)
           PY
+      - name: Art-directed course palettes and illuminated roadside details
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/game/tracks.ts')
+          s=p.read_text()
+          a='export const CUPS = ['
+          assert s.count(a)==1
+          s=s.replace(a,'''// Individual atmospheric palettes, independent of driving parameters.
+          for(const t of TRACKS){
+            const th=t.theme;
+            if(t.id==='castle'){
+              Object.assign(th,{skyTop:'#357ca8',skyHorizon:'#c7e4c4',fog:'#a5c4ae',ground:'#346e43',groundSpeck:['#285b39','#52854b'],hillColor:'#386b45',hillTop:'#70965b',props:['tree','bush','palm','flag']});
+            }else if(t.id==='harbour'||t.id==='beach'){
+              Object.assign(th,{skyTop:'#168ed6',skyHorizon:'#d9f7ef',fog:'#bde5e9',ground:'#e6c891',groundSpeck:['#c6ab77','#f6dfab'],hillColor:'#468c65',hillTop:'#89b875',props:['palm','bush','flag']});
+            }else if(t.id==='alpine'||t.id==='ice'){
+              Object.assign(th,{skyTop:'#588fc7',skyHorizon:'#eff9ff',fog:'#d5e8f5',ground:'#dae9f2',groundSpeck:['#b6cfdf','#f5fbff'],hillColor:'#728ba4',hillTop:'#f4faff',hills:'snow',props:['tree','penguin','lamp']});
+            }else if(t.id==='midnight'){
+              Object.assign(th,{skyTop:'#11142e',skyHorizon:'#72558c',fog:'#41375d',ground:'#242b40',groundSpeck:['#181f33','#394158'],hillColor:'#343650',hillTop:'#646382',props:['lamp','flag']});
+            }
+          }
+          export const CUPS = [''')
+          p.write_text(s)
+          p=Path('src/rive3d/scene.ts')
+          s=p.read_text()
+          a='// Hand-built architectural silhouettes, with bounded static mesh complexity.'
+          assert s.count(a)==1
+          s=s.replace(a,'''// Low-cost glowing roadside lamps and reflective-looking panels (emissive, not real reflections).
+            if(['midnight','harbour','castle','alpine'].includes(tr.def.id)){
+              for(let j=0;j<24;j++){
+                const i=Math.floor(n*(j+0.5)/24), side=j%2?1:-1;
+                const p=tr.pointAt(i,side*(lim+13)), tx=tr.tx[i],ty=tr.ty[i];
+                if(onCourse(p.x,p.y,lim+5)) continue;
+                const h=tr.def.id==='midnight'?21:15;
+                const c=tr.def.id==='midnight'?(j%2?'#86e7ff':'#e4a0ff'):'#fff1b8';
+                B.box(p.x,p.y,0,tx,ty,1.8,1.8,h,'#9a9ca5','#505365');
+                B.box(p.x,p.y,h,tx,ty,6,4,2,'#b7b7c4','#686879');
+                B.face([p.x-2*tx,p.y-2*ty,h+0.2,p.x+2*tx,p.y+2*ty,h+0.2,p.x+2*tx,p.y+2*ty,h+1.7,p.x-2*tx,p.y-2*ty,h+1.7],c,{twoSided:true,glow:true});
+              }
+            }
+            // Hand-built architectural silhouettes, with bounded static mesh complexity.''')
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/elevation.ts
       - run: npx tsx scripts/barriers.ts
       - run: npm test
