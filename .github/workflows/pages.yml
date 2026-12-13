@@ -1916,6 +1916,63 @@ jobs:
           export const CUPS = [''')
           p.write_text(s)
           PY
+      - name: Visible race activity and stronger pursuit AI
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/game/track.ts')
+          s=p.read_text()
+          a='for(const fraction of [0.18,0.39,0.61,0.82])'
+          assert a in s
+          s=s.replace(a,'for(const fraction of [0.10,0.23,0.36,0.49,0.62,0.75,0.88])')
+          s=s.replace('if(alignment<0.96)continue;','if(alignment<0.92)continue;')
+          s=s.replace('this.pointAt(best,(fraction<0.5?-1:1)*this.halfW*0.25)','this.pointAt(best,0)')
+          p.write_text(s)
+          p=Path('src/game/race.ts')
+          s=p.read_text().replace('Math.hypot(k.x-ramp.x,k.y-ramp.y)<18','Math.hypot(k.x-ramp.x,k.y-ramp.y)<30').replace('k.z=0.1; k.vz=56;','k.z=0.1; k.vz=85;')
+          p.write_text(s)
+          p=Path('src/game/ai.ts')
+          s=p.read_text()
+          s=s.replace('const gap=medianGap*0.75+clamp(humanGap,-400,400)*0.25;','const gap=human?medianGap*0.35+clamp(humanGap,-1000,1000)*0.65:medianGap;')
+          s=s.replace('target=Math.min(target,maxS);','target=Math.min(target,maxS);')
+          p.write_text(s)
+          p=Path('src/game/packPace.ts')
+          s=p.read_text().replace('Math.abs(gap)-95','Math.abs(gap)-95').replace('gap>0?0.09:0.13,excess/1400','gap>0?0.09:0.13,excess/700')
+          p.write_text(s)
+          p=Path('src/game/tracks.ts')
+          s=p.read_text()
+          a='export const CUPS = ['
+          s=s.replace(a,'''// Additional timed boost and obstacle encounters, alternating lanes.
+          for(const t of TRACKS){
+            t.dash=[[0.07,-0.35],[0.29,0.35],[0.55,-0.35],[0.79,0.35]];
+          }
+          export const CUPS = [''')
+          p.write_text(s)
+          p=Path('src/rive3d/gpuMesh.ts')
+          s=p.read_text()
+          s=s.replace('pt(-18,-20,0.22)','pt(-18,-30,0.22)').replace('pt(8,-20,4)','pt(8,-30,4)').replace('pt(8,20,4)','pt(8,30,4)').replace('pt(-18,20,0.22)','pt(-18,30,0.22)')
+          s=s.replace('const protectedWidth=hw+cw+bandW+28;','const protectedWidth=hw+cw+bandW+12;').replace('if(q.some(v=>v.d<step*1.6))continue;','if(q.some(v=>v.d<step*0.85))continue;')
+          p.write_text(s)
+          p=Path('src/rive3d/scene.ts')
+          s=p.read_text()
+          a='// Hand-built architectural silhouettes, with bounded static mesh complexity.'
+          assert s.count(a)==1
+          s=s.replace(a,'''// Distinct near-road gateway silhouettes, outside the driving corridor.
+            if(tr.def.id==='harbour'){
+              for(let j=0;j<8;j++){
+                const i=Math.floor(n*(j+0.35)/8),side=j%2?1:-1;
+                const p=tr.pointAt(i,side*(lim+48)),tx=tr.tx[i],ty=tr.ty[i];
+                if(onCourse(p.x,p.y,lim+28))continue;
+                B.box(p.x,p.y,0,tx,ty,24,20,28,'#fff0ca','#e7a86c');
+                B.box(p.x,p.y,28,tx,ty,28,24,5,'#d56f49','#a64c38');
+                B.box(p.x,p.y,33,tx,ty,18,14,4,'#e99766','#b95c40');
+                for(const a of [-6,6])B.box(p.x+a*tx-ty*10.2,p.y+a*ty+tx*10.2,8,tx,ty,5,1,9,'#6ab7c5','#28687e');
+                B.prism(p.x+tx*19,p.y+ty*19,0,4,22,8,'#f4d0a0','#b69765');
+              }
+            }
+            // Hand-built architectural silhouettes, with bounded static mesh complexity.''')
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
