@@ -2631,6 +2631,59 @@ jobs:
                     c=mix(c*light,fogColor,smoothstep(fogNear,fogFar,max(0.0,depthW)));''')
           p.write_text(s)
           PY
+      - name: Photographic surface maps and imported environment assets
+        run: |
+          mkdir -p public/assets/quality
+          python3 - <<'PY'
+          import urllib.request,json,pathlib
+          root=pathlib.Path('public/assets/quality')
+          credits=[]
+          def fetch(url):
+              return urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'RivalryKart/1.0 (free browser game asset build)'}),timeout=25).read()
+          for slot,slug in [('road','clean_asphalt'),('grass','aerial_grass_rock'),('sand','coast_sand_rocks_02')]:
+              try:
+                  files=json.loads(fetch('https://api.polyhaven.com/files/'+slug))
+                  entry=files['diff']['1k']
+                  fmt=entry.get('jpg') or entry.get('png')
+                  (root/(slot+'.jpg')).write_bytes(fetch(fmt['url']))
+                  credits.append('Poly Haven: '+slug+' (CC0), https://polyhaven.com/a/'+slug)
+              except Exception as e: print('Optional texture unavailable',slot,e)
+          (root/'credits.txt').write_text('\n'.join(credits))
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/rive3d/threeWorld.ts')
+          s=p.read_text()
+          a='            private material:T.ShaderMaterial;'
+          assert s.count(a)==1
+          s=s.replace(a,a+'''
+            private texture(slot:string){
+              const fallback=new T.DataTexture(new Uint8Array([128,128,128,255]),1,1);
+              fallback.needsUpdate=true;
+              const tex=new T.TextureLoader().load(new URL('assets/quality/'+slot+'.jpg',document.baseURI).href,
+                t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,this.renderer.capabilities.getMaxAnisotropy());t.needsUpdate=true;this.material.uniforms[slot+'Map'].value=t;},
+                undefined,()=>{});
+              return fallback;
+            }''')
+          a='clock:{value:0}'
+          assert s.count(a)==1
+          s=s.replace(a,a+',roadMap:{value:this.texture("road")},grassMap:{value:this.texture("grass")},sandMap:{value:this.texture("sand")}')
+          a='uniform float clock;'
+          assert s.count(a)==1
+          s=s.replace(a,a+' uniform sampler2D roadMap; uniform sampler2D grassMap; uniform sampler2D sandMap;')
+          a='c*=1.0+detail;'
+          assert s.count(a)==1
+          s=s.replace(a,'''float tex=0.5;
+                      if(typeId==20.0)tex=dot(texture2D(roadMap,p/18.0).rgb,vec3(0.299,0.587,0.114));
+                      if(typeId==10.0)tex=dot(texture2D(grassMap,p/32.0).rgb,vec3(0.299,0.587,0.114));
+                      if(typeId==40.0)tex=dot(texture2D(sandMap,p/24.0).rgb,vec3(0.299,0.587,0.114));
+                      c*=1.0+detail+(tex-0.5)*0.65;''')
+          # Improve skies with smooth atmospheric cloud layers and a directional sun.
+          a="fragmentShader:'varying vec2 v; uniform vec3 top; uniform vec3 horizon; void main(){gl_FragColor=vec4(mix(horizon,top,smoothstep(0.25,1.0,v.y)),1.0);}'"
+          assert s.count(a)==1
+          s=s.replace(a,"fragmentShader:'varying vec2 v; uniform vec3 top; uniform vec3 horizon; float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);} float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);} void main(){vec3 c=mix(horizon,top,smoothstep(0.25,1.0,v.y));float cloud=smoothstep(0.54,0.76,n(v*vec2(9,18))*0.7+n(v*vec2(21,36))*0.3)*smoothstep(0.38,0.65,v.y);c=mix(c,vec3(0.95,0.96,1.0),cloud*0.65*smoothstep(0.1,0.5,length(top)));gl_FragColor=vec4(c,1.0);}'")
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
