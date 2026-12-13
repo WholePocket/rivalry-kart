@@ -2373,6 +2373,150 @@ jobs:
           '''+a)
           p.write_text(s)
           PY
+      - name: Independent Three.js graphics backend
+        run: |
+          npm install --save-exact three@0.180.0
+          npm install --save-dev --save-exact @types/three@0.180.0
+          python3 - <<'PY'
+          from pathlib import Path
+          Path('src/rive3d/threeWorld.ts').write_text('''import * as T from 'three';
+          import {buildGpuMesh,packFrame,MODEL} from './gpuMesh';
+          import type {GpuViewSpec} from './gpuWorld';
+          import type {Track} from '../game/track';
+          import {MAT} from './meshWriter';
+          export class ThreeWorld {
+            private renderer:T.WebGLRenderer;
+            private scene=new T.Scene();
+            private camera=new T.Camera();
+            private track:Track|null=null;
+            private groups:T.InstancedMesh[]=[];
+            private staticMesh:T.Mesh|null=null;
+            private geometries:T.BufferGeometry[]=[];
+            private sky:T.Mesh;
+            private dpr=1;
+            private w=1;
+            private h=1;
+            private material:T.ShaderMaterial;
+            private matrix=new T.Matrix4();
+            private obj=new T.Object3D();
+            private color=new T.Color();
+            constructor(readonly canvas:HTMLCanvasElement){
+              this.renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+              this.renderer.autoClear=false;
+              this.material=new T.ShaderMaterial({
+                side:T.DoubleSide,vertexColors:true,
+                uniforms:{fogColor:{value:new T.Color()},fogNear:{value:100},fogFar:{value:2000},clock:{value:0}},
+                vertexShader:\`attribute float kind;
+                  varying vec3 worldP; varying vec3 normalW; varying vec3 paint; varying float typeId; varying float depthW;
+                  void main(){
+                    vec4 p=vec4(position,1.0); vec3 n=normal; paint=color;
+                    #ifdef USE_INSTANCING
+                      p=instanceMatrix*p; n=mat3(instanceMatrix)*n;
+                    #endif
+                    #ifdef USE_INSTANCING_COLOR
+                      if(kind>=240.0&&kind<=243.0)paint*=instanceColor;
+                    #endif
+                    worldP=(modelMatrix*p).xyz; normalW=normalize(mat3(modelMatrix)*n); typeId=kind;
+                    vec4 clip=projectionMatrix*viewMatrix*vec4(worldP,1.0);
+                    depthW=clip.w; gl_Position=clip;
+                  }\`,
+                fragmentShader:\`uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform float clock;
+                  varying vec3 worldP; varying vec3 normalW; varying vec3 paint; varying float typeId; varying float depthW;
+                  float noise(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+                  void main(){
+                    vec3 n=normalize(normalW); if(!gl_FrontFacing)n=-n;
+                    float light=0.60+0.48*max(0.0,dot(n,normalize(vec3(-0.4,-0.5,0.85))));
+                    vec3 c=paint; vec2 p=worldP.xy;
+                    float grain=noise(floor(p*1.6)); float broad=noise(floor(p*0.12));
+                    if(typeId>9.0&&typeId<51.0){
+                      float detail=(grain-0.5)*0.16+(broad-0.5)*0.14;
+                      if(typeId==30.0){float wave=sin(p.x*0.11+p.y*0.08+clock*1.8)+sin(p.y*0.23-clock*1.1);detail=wave*0.07; c=mix(c,vec3(0.55,0.92,0.97),smoothstep(1.5,2.0,wave)*0.45);}
+                      if(typeId==10.0)detail+=(sin(p.x*0.8)*sin(p.y*0.7))*0.04;
+                      c*=1.0+detail;
+                    }
+                    if(typeId==250.0)light=1.18;
+                    if(typeId==247.0||typeId==248.0)light+=0.23*pow(max(0.0,n.z),5.0);
+                    c=mix(c*light,fogColor,smoothstep(fogNear,fogFar,max(0.0,depthW)));
+                    gl_FragColor=vec4(c,1.0);
+                  }\`
+              });
+              const skyMat=new T.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{top:{value:new T.Color()},horizon:{value:new T.Color()}},vertexShader:'varying vec2 v; void main(){v=uv;gl_Position=vec4(position.xy,0.999,1.0);}',fragmentShader:'varying vec2 v; uniform vec3 top; uniform vec3 horizon; void main(){gl_FragColor=vec4(mix(horizon,top,smoothstep(0.25,1.0,v.y)),1.0);}'});
+              this.sky=new T.Mesh(new T.PlaneGeometry(2,2),skyMat);this.sky.frustumCulled=false;this.sky.renderOrder=-100;this.scene.add(this.sky);
+            }
+            resize(w:number,h:number,dpr:number){this.w=w;this.h=h;this.dpr=Math.min(dpr,1.5);this.renderer.setPixelRatio(this.dpr);this.renderer.setSize(w,h);}
+            private geometry(bytes:Uint8Array,start:number,count:number){
+              const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+              const pos=new Float32Array(count*3),norm=new Float32Array(count*3),col=new Float32Array(count*3),kind=new Float32Array(count);
+              for(let i=0;i<count;i++){const o=(start+i)*20;for(let j=0;j<3;j++){pos[i*3+j]=dv.getFloat32(o+j*4,true);norm[i*3+j]=dv.getInt8(o+12+j)/127;col[i*3+j]=dv.getUint8(o+16+j)/255;}kind[i]=dv.getUint8(o+19);}
+              const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('normal',new T.BufferAttribute(norm,3));g.setAttribute('color',new T.BufferAttribute(col,3));g.setAttribute('kind',new T.BufferAttribute(kind,1));g.computeBoundingSphere();this.geometries.push(g);return g;
+            }
+            private load(tr:Track){
+              if(this.staticMesh)this.scene.remove(this.staticMesh);
+              for(const m of this.groups){this.scene.remove(m);m.dispose();}
+              for(const g of this.geometries)g.dispose();
+              this.groups=[];this.geometries=[];
+              const data=buildGpuMesh(tr,null).text.split(';');
+              const counts=data[0].split(',').map(Number),raw=atob(data[2]),bytes=new Uint8Array(raw.length);
+              for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+              this.staticMesh=new T.Mesh(this.geometry(bytes,0,counts[0]),this.material);this.staticMesh.frustumCulled=false;this.scene.add(this.staticMesh);
+              let off=counts[0];
+              for(let i=1;i<counts.length;i++){const g=this.geometry(bytes,off,counts[i]);off+=counts[i];const m=new T.InstancedMesh(g,this.material,2048);m.count=0;m.frustumCulled=false;this.groups.push(m);this.scene.add(m);}
+              this.track=tr;
+            }
+            render(specs:GpuViewSpec[],_now:number){
+              this.renderer.setScissorTest(false);this.renderer.clear();
+              for(const s of specs){
+                if(this.track!==s.race.track)this.load(s.race.track);
+                const th=s.race.track.def.theme,u=packFrame(s.race,s.cam,{focus:s.focus,time:s.time,aspect:s.vp.w/s.vp.h}).split(',').map(Number);
+                // Existing camera matrix uses zero-to-one clip depth; convert to WebGL minus-one-to-one.
+                const m=u.slice(0,16);for(let i=0;i<16;i+=4)m[i+2]=2*m[i+2]-m[i+3];
+                this.camera.projectionMatrix.fromArray(m);this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+                const fog=this.material.uniforms;fog.fogColor.value.setRGB(u[20],u[21],u[22]);fog.fogNear.value=u[23];fog.fogFar.value=u[24];fog.clock.value=s.time;
+                const sk=(this.sky.material as T.ShaderMaterial).uniforms;sk.top.value.set(th.skyTop);sk.horizon.value.set(th.skyHorizon);
+                let at=80;
+                for(let j=0;j<this.groups.length;j++){
+                  const g=this.groups[j],n=u[at++];g.count=j===MODEL.shadow?0:Math.min(n,2048);
+                  for(let k=0;k<g.count;k++){const o=at+k*16;
+                    this.obj.position.set(u[o],u[o+1],u[o+2]);this.obj.rotation.set(u[o+6],u[o+11],u[o+3],'ZYX');
+                    this.obj.scale.set(u[o+4],u[o+4],u[o+4]*u[o+5]);this.obj.updateMatrix();g.setMatrixAt(k,this.obj.matrix);
+                    this.color.setRGB(u[o+8],u[o+9],u[o+10]);g.setColorAt(k,this.color);
+                  }
+                  at+=n*16;g.instanceMatrix.needsUpdate=true;if(g.instanceColor)g.instanceColor.needsUpdate=true;
+                }
+                this.renderer.setViewport(s.vp.x,this.h-s.vp.y-s.vp.h,s.vp.w,s.vp.h);
+                this.renderer.setScissor(s.vp.x,this.h-s.vp.y-s.vp.h,s.vp.w,s.vp.h);this.renderer.setScissorTest(true);
+                this.renderer.clearDepth();this.renderer.render(this.scene,this.camera);
+              }
+              this.renderer.setScissorTest(false);
+            }
+            dispose(){this.renderer.dispose();}
+          }
+          ''')
+          p=Path('src/app.ts')
+          s=p.read_text()
+          s="import {ThreeWorld} from './rive3d/threeWorld';\n"+s
+          a='  gpu: GpuWorld | null = null;'
+          assert s.count(a)==1
+          s=s.replace(a,a+'\n  private three: ThreeWorld | null = null;')
+          a='    if (gpuCanvas && !noGpu) {'
+          assert s.count(a)==1
+          s=s.replace(a,'''    if(gpuCanvas && !noGpu && new URLSearchParams(location.search).has('three')){
+              try{this.three=new ThreeWorld(gpuCanvas);}catch(e){console.warn('Three backend unavailable',e);}
+            }
+            if (gpuCanvas && !noGpu && !this.three) {''')
+          a='    this.gpu?.resize(this.cssW, this.cssH, Math.max(1, Math.min(2, window.devicePixelRatio || 1, budget)));'
+          assert s.count(a)==1
+          s=s.replace(a,a+'\n    this.three?.resize(this.cssW,this.cssH,Math.min(1.5,window.devicePixelRatio||1,budget));')
+          a='    if (gpu) gpu.render(s ? s.gpuViews(this.cssW, this.cssH) : [], now);'
+          assert s.count(a)==1
+          s=s.replace(a,a+'''
+            if(this.three){
+              try{this.three.render(s?s.gpuViews(this.cssW,this.cssH):[],now);}
+              catch(e){console.warn('Three renderer failed; returning to vector',e);this.three.dispose();this.three=null;const c=document.getElementById('world3d');if(c)c.style.display='none';}
+            }''')
+          s=s.replace('!!gpu, this.speedFx','!!gpu || !!this.three, this.speedFx')
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
