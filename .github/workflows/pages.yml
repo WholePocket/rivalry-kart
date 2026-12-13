@@ -2159,6 +2159,158 @@ jobs:
           ''')
           PY
       - run: npx tsx scripts/green-shield.ts
+      - name: Whole-game visual overhaul - twelve themed districts and roadside set pieces
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/rive3d/scene.ts')
+          s=p.read_text()
+          a='  // ---------------------------------------------------------------- distant hills / mountains'
+          assert s.count(a)==1
+          s=s.replace(a,'''  // Art-directed districts shared by both renderers. No new collision geometry.
+            const id=tr.def.id;
+            const coast=id==='harbour'||id==='beach';
+            const snow=id==='ice'||id==='alpine';
+            const city=id==='midnight';
+            const fortress=id==='castle'||id==='ghost';
+            const desert=id==='choco';
+            const stadium=id==='circuit'||id==='speedway';
+            const cosmic=id==='rainbow';
+            const palette=coast?['#fff0cf','#d87550','#357c88']:snow?['#dcecf8','#765849','#7698b4']:city?['#45496c','#8764bb','#62e7e9']:fortress?['#b6b1a3','#62647c','#e5be79']:desert?['#e8b17a','#a45139','#ffda9d']:stadium?['#e0e5ef','#5f3d97','#e1b94e']:cosmic?['#6962aa','#dc9cf5','#a2f9ff']:['#f5e6bf','#9f5e42','#6d9b58'];
+            const [stone,trim,accent]=palette;
+            // Use a conservative global centreline clearance for large scenery.
+            const clear=(x:number,y:number,r:number)=>{
+              for(let k=0;k<n;k+=2)if(Math.hypot(x-tr.x[k],y-tr.y[k])<lim+r+16)return false;
+              return true;
+            };
+            for(let j=0;j<24;j++){
+              const i=Math.floor(n*(j+0.45)/24),side=j%2?1:-1;
+              const tx=tr.tx[i],ty=tr.ty[i],nx=tr.nx[i]*side,ny=tr.ny[i]*side;
+              const p=tr.pointAt(i,side*(lim+75));
+              if(!clear(p.x,p.y,45))continue;
+              const box=(u:number,v:number,z:number,l:number,w:number,h:number,top:string,wall:string)=>{
+                B.box(p.x+tx*u+nx*v,p.y+ty*u+ny*v,z,tx,ty,l,w,h,top,wall);
+              };
+              if(stadium){
+                for(let k=0;k<5;k++)box(0,k*6,0,78,8,8+k*5,stone,k%2?trim:accent);
+                box(0,16,40,84,38,4,stone,trim);
+                for(const u of [-36,36])box(u,24,0,3,3,40,stone,trim);
+              }else if(city){
+                const h=70+(j%5)*22;
+                box(0,0,0,44,38,h,stone,trim);
+                box(0,0,h,32,28,9,accent,stone);
+                for(let k=0;k<Math.floor(h/14);k++)for(const u of [-13,0,13]){
+                  box(u,-19.3,5+k*14,7,0.8,7,accent,k%3===0?'#ffeab5':accent);
+                }
+              }else if(fortress){
+                box(0,0,0,74,24,32,stone,trim);
+                for(const u of [-28,28]){
+                  box(u,0,0,21,23,64,stone,trim);
+                  box(u,0,64,25,27,7,accent,stone);
+                  for(const v of [-8,8])box(u+v,0,71,5,25,8,stone,trim);
+                }
+                for(const u of [-12,0,12])box(u,0,32,6,24,8,stone,trim);
+              }else if(cosmic){
+                B.prism(p.x,p.y,-10,22,55,8,stone,trim);
+                B.prism(p.x,p.y,45,30,7,8,accent,trim);
+                B.prism(p.x,p.y,52,10,36,6,accent,stone);
+              }else if(desert){
+                B.prism(p.x,p.y,0,34,18,8,stone,trim);
+                B.prism(p.x,p.y,18,26,16,8,accent,trim);
+                B.prism(p.x,p.y,34,17,18,8,stone,trim);
+              }else{
+                for(const u of [-22,22]){
+                  const h=20+(j%3)*5;
+                  box(u,0,0,35,28,h,stone,snow?'#795642':stone);
+                  // Real pitched roof, with gable ends.
+                  const pt=(a:number,b:number,z:number)=>[p.x+tx*(u+a)+nx*b,p.y+ty*(u+a)+ny*b,z];
+                  const roof=snow?'#f4faff':trim;
+                  B.face([...pt(-19,-16,h),...pt(19,-16,h),...pt(19,0,h+12),...pt(-19,0,h+12)],roof,{twoSided:true});
+                  B.face([...pt(-19,0,h+12),...pt(19,0,h+12),...pt(19,16,h),...pt(-19,16,h)],roof,{twoSided:true});
+                  for(const a of [-19,19])B.face([...pt(a,-16,h),...pt(a,16,h),...pt(a,0,h+12)],stone,{twoSided:true});
+                  for(const a of [-9,9])box(u+a,-14.3,8,7,0.8,9,accent,accent);
+                  box(u,14.3,0,8,0.8,13,trim,trim);
+                }
+              }
+            }
+            // Tall overhead gateways divide laps into memorable themed sections.
+            for(const f of [0.12,0.36,0.60,0.84]){
+              const i=Math.floor(n*f),tx=tr.tx[i],ty=tr.ty[i];
+              const a=tr.pointAt(i,-(lim+10)),b=tr.pointAt(i,lim+10);
+              if(!clear(a.x,a.y,0)||!clear(b.x,b.y,0)){
+                // The pillars may be immediately outside the barrier; check other road sections instead.
+                const safe=(p:{x:number,y:number})=>{
+                  for(let j=0;j<n;j+=2){
+                    const d=Math.abs(j-i);
+                    if(Math.min(d,n-d)<24)continue;
+                    if(Math.hypot(p.x-tr.x[j],p.y-tr.y[j])<lim+9)return false;
+                  }
+                  return true;
+                };
+                if(!safe(a)||!safe(b))continue;
+              }
+              const h=fortress?66:54;
+              for(const p of [a,b]){
+                B.box(p.x,p.y,0,tx,ty,12,12,h,stone,trim);
+                B.box(p.x,p.y,h-8,tx,ty,17,17,6,accent,stone);
+              }
+              B.box(tr.x[i],tr.y[i],h,tx,ty,12,2*(lim+16),8,stone,trim);
+              B.box(tr.x[i],tr.y[i],h+8,tx,ty,14,2*(lim+18),3,accent,accent);
+            }
+            // Sparse foreground vegetation or illuminated marker clusters, bounded per course.
+            for(let j=0;j<100;j++){
+              const i=Math.floor(n*(j+0.5)/100),side=j%2?1:-1;
+              const p=tr.pointAt(i,side*(lim+22+j%3*8));
+              if(!clear(p.x,p.y,5))continue;
+              if(city||cosmic||stadium){
+                B.prism(p.x,p.y,0,2,23,6,stone,trim);
+                B.prism(p.x,p.y,23,4,4,6,accent,accent);
+              }else if(fortress||desert){
+                B.prism(p.x,p.y,0,6,8+j%4*3,6,stone,trim);
+              }else{
+                B.prism(p.x,p.y,0,2,18+j%4*3,6,'#a58b65','#78583c');
+                const z=18+j%4*3;
+                for(let k=0;k<3;k++){
+                  const r=12-k*3,lo=z+k*6;
+                  B.prism(p.x,p.y,lo,r,7,7,snow?'#e9f4ff':'#88b568',snow?'#366b60':'#3a8054');
+                }
+              }
+            }
+          '''+a)
+          p.write_text(s)
+          p=Path('src/game/tracks.ts')
+          s=p.read_text()
+          a='export const CUPS = ['
+          assert s.count(a)==1
+          s=s.replace(a,'''// Shared art direction: material contrast only, no grip or geometry changes.
+          for(const t of TRACKS){
+            const th=t.theme;
+            const id=t.id;
+            if(id==='circuit'||id==='speedway')Object.assign(th,{road:'#424957',roadSpeck:['#333b48','#606975'],band:'#a7b4b6',ground:'#548f45',curbColors:['#f7f4e9','#7547ad']});
+            else if(id==='harbour'||id==='beach')Object.assign(th,{road:'#555b62',roadSpeck:['#454b53','#777f84'],band:'#ebca89',ground:'#cdb981',skyTop:'#168fd0',skyHorizon:'#d7f7ee',fog:'#c4e4e7'});
+            else if(id==='ice'||id==='alpine')Object.assign(th,{road:'#839fb9',roadSpeck:['#6f8ba4','#abc6df'],band:'#eef7ff',ground:'#d3e6f5',skyTop:'#548bc5',skyHorizon:'#e5f6ff'});
+            else if(id==='midnight')Object.assign(th,{road:'#34374c',roadSpeck:['#292c40','#515470'],band:'#58536e',edgeLine:'#9ee5ff',skyTop:'#12162f',skyHorizon:'#62477e'});
+            else if(id==='castle')Object.assign(th,{road:'#777582',roadSpeck:['#656371','#93909b'],band:'#7e7366',curbColors:['#dbc58f','#756e80']});
+            else if(id==='ghost')Object.assign(th,{road:'#806876',roadSpeck:['#655361','#a18a94'],skyTop:'#130d2a',skyHorizon:'#674c7a'});
+            else if(id==='choco')Object.assign(th,{road:'#ae764c',roadSpeck:['#91603d','#d09865'],band:'#e2b879',ground:'#b98250'});
+            else if(id==='plains')Object.assign(th,{road:'#bc8d59',roadSpeck:['#9d7246','#d7ac77'],ground:'#75aa4f',band:'#99bd69'});
+          }
+          export const CUPS = [''')
+          p.write_text(s)
+          Path('scripts/visual-districts.ts').write_text('''import assert from 'node:assert/strict';
+          import {TRACKS} from '../src/game/tracks';
+          import {Track} from '../src/game/track';
+          import {buildScene} from '../src/rive3d/scene';
+          for(const def of TRACKS){
+            const t=new Track(def),s=buildScene(t);
+            assert.ok(s.faces.length>100,def.id+' scene missing geometry');
+            assert.ok(s.faces.length<100000,def.id+' geometry budget exceeded');
+            for(const f of s.faces)assert.ok(f.pts.every(Number.isFinite),def.id+' invalid vertices');
+            console.log(def.id,'faces',s.faces.length,'props',s.props.length);
+          }
+          ''')
+          PY
+      - run: npx tsx scripts/visual-districts.ts
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
