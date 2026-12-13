@@ -2311,6 +2311,68 @@ jobs:
           ''')
           PY
       - run: npx tsx scripts/visual-districts.ts
+      - name: Material depth and kart detail across renderers
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/rive3d/render.ts')
+          s=p.read_text()
+          a='  // painted lines: MK8-style solid edge lines + centre dashes'
+          assert s.count(a)==1
+          s=s.replace(a,'''  // Road surface wear and shoulder seams in the mobile fallback renderer.
+            if(th.roadStyle!=='rainbow'){
+              const wear=argb(shadeRgb(th.road,-0.12));
+              const edge=argb(shadeRgb(th.band,-0.18));
+              for(let i=0;i<n;i++){
+                if(!vis[i])continue;
+                const j=(i+1)%n;
+                const ribbon=(a:number,b:number,color:number)=>{
+                  gquad(d,color,tr.x[i]+tr.nx[i]*a,tr.y[i]+tr.ny[i]*a,
+                    tr.x[j]+tr.nx[j]*a+tr.tx[j]*0.7,tr.y[j]+tr.ny[j]*a+tr.ty[j]*0.7,
+                    tr.x[j]+tr.nx[j]*b+tr.tx[j]*0.7,tr.y[j]+tr.ny[j]*b+tr.ty[j]*0.7,
+                    tr.x[i]+tr.nx[i]*b,tr.y[i]+tr.ny[i]*b,0.035);
+                };
+                for(const side of [-1,1]){
+                  const l=side*hw*0.32;
+                  if(i%12<8)ribbon(l-1.1,l+1.1,wear);
+                  const e=side*(hw+cw+3);
+                  ribbon(e-0.8,e+0.8,edge);
+                }
+              }
+              d.flushBatches([wear,edge]);
+            }
+          '''+a)
+          a='k = 0.68 + 0.42 * Math.max(0, dot);'
+          assert s.count(a)==1
+          s=s.replace(a,'k = 0.57 + 0.53 * Math.max(0, dot) + 0.06 * Math.max(0,nz);')
+          p.write_text(s)
+          p=Path('src/rive3d/gpuMesh.ts')
+          s=p.read_text()
+          a='  // planks / bricks mortar'
+          assert s.count(a)==1
+          s=s.replace(a,'''  // Matching longitudinal shoulder seams on the GPU surface.
+            if(th.roadStyle!=='rainbow'){
+              for(let i=0;i<n;i++)for(const side of [-1,1]){
+                const e=side*(hw+cw+3);
+                strip(i,e-0.8,e+0.8,0.23,shadeHex(th.band,-0.18),MAT.lit);
+              }
+            }
+          '''+a)
+          p.write_text(s)
+          p=Path('src/rive3d/models.ts')
+          s=p.read_text()
+          a='  // wheels: lathed tyres with tread shoulders, coloured hubs and chrome caps'
+          assert s.count(a)==1
+          s=s.replace(a,'''  // Distinct rear silhouette: twin brake lamps, diffuser and engine intake.
+            for(const side of [-1,1]){
+              ellipsoid(W,[-7.25,side*1.4,3.1],[0.22,0.72,0.38],'#e34335',MAT.glow,{rings:5,segs:10});
+              capsule(W,[-6.7,side*2.4,1.4],[-7.8,side*2.4,1.4],0.22,0.22,metal,chrome,8);
+            }
+            loft(W,[[-6.4,2.3,0.8,1.2],[-7.65,2.9,1.0,1.5]],dark,MAT.lit,4,12);
+            for(let j=0;j<3;j++)capsule(W,[-5.1+j*0.36,-1.05,5.45],[-5.1+j*0.36,1.05,5.45],0.12,0.12,metal,chrome,8);
+          '''+a)
+          p.write_text(s)
+          PY
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
