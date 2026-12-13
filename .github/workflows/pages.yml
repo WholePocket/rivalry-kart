@@ -2039,6 +2039,70 @@ jobs:
           ''')
           PY
       - run: npx tsx scripts/technical-layout.ts
+      - name: Ramp turbo and rare double reward cubes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(p,a,b):
+              s=p.read_text()
+              assert s.count(a)==1, f'{p}: {a}'
+              p.write_text(s.replace(a,b))
+          p=Path('src/game/kart.ts')
+          replace(p,'  pendingItem: ItemType | null = null;','  pendingItem: ItemType | null = null;\n  reserveItem: ItemType | null = null;')
+          p=Path('src/game/track.ts')
+          replace(p,'  readonly itemBoxes: Placed[] = [];','''  readonly itemBoxes: Placed[] = [];
+            isDoubleBox(i:number):boolean { return i%19===7; }''')
+          p=Path('src/game/race.ts')
+          replace(p,"this.sfx('hop',k);","""k.boostTimer=Math.max(k.boostTimer,1.15);
+                  k.boostPower=Math.max(k.boostPower,1.0);
+                  this.sfx('boost',k);
+                  this.sfx('hop',k);""")
+          replace(p,'k.pendingItem = this.rollItem(k);','''k.pendingItem = this.rollItem(k);
+                  if(tr.isDoubleBox(i)) k.reserveItem=this.rollItem(k);
+                } else if(tr.isDoubleBox(i)&&!k.reserveItem) {
+                  k.reserveItem=this.rollItem(k);''')
+          replace(p,'    k.item = null;\n    const cx','''    k.item = k.reserveItem;
+              k.reserveItem = null;
+              if(k.item) k.ai.itemDelay=0.75;
+              const cx''')
+          replace(p,'o.item = null; o.rouletteTimer = 0;','o.item = null; o.reserveItem=null; o.pendingItem=null; o.rouletteTimer = 0;')
+          p=Path('src/rive3d/gpuMesh.ts')
+          s=p.read_text()
+          a='    push(MODEL.box, [b.x, b.y,'
+          i=s.index(a)
+          j=s.index('\n',i)
+          line=s[i:j]
+          second=line.replace('[b.x, b.y, z,','[b.x, b.y, z+11,')
+          assert second!=line
+          s=s[:j]+'\n    if(tr.isDoubleBox(i)) '+second.strip()+s[j:]
+          p.write_text(s)
+          p=Path('src/rive3d/render.ts')
+          s=p.read_text()
+          a="    pushAt(b.x, b.y, z, () => sprite(d, assets, 'itembox', 'ItemBox', b.x, b.y, z, 10, 0.5), 900);"
+          assert s.count(a)==1
+          s=s.replace(a,a+"\n    if(tr.isDoubleBox(i)) pushAt(b.x,b.y,z+11,()=>sprite(d,assets,'itembox','ItemBox',b.x,b.y,z+11,10,0.5),900);")
+          p.write_text(s)
+          Path('scripts/rewards.ts').write_text('''import assert from 'node:assert/strict';
+          import {Race} from '../src/game/race';
+          import {TRACKS} from '../src/game/tracks';
+          import {Kart,emptyInput} from '../src/game/kart';
+          import {CHARACTERS} from '../src/game/characters';
+          const race=new Race({track:TRACKS[0],laps:3,difficulty:'medium',mode:'race',items:true,seed:123});
+          const k=new Kart('test','Test',CHARACTERS[0],'local');
+          race.addKart(k,0);
+          const tr=race.track;
+          const doubles=tr.itemBoxes.filter((_,i)=>tr.isDoubleBox(i)).length;
+          assert.ok(doubles>0&&doubles<tr.itemBoxes.length/8);
+          race.phase='racing';
+          k.item='coin'; k.reserveItem='mushroom';
+          (race as any).useItemIfPressed(k,{...emptyInput(),item:true});
+          assert.equal(k.item,'mushroom');assert.equal(k.reserveItem,null);
+          (race as any).useItemIfPressed(k,{...emptyInput(),item:true});
+          assert.equal(k.item,null);assert.ok(k.boostTimer>0);
+          console.log('Rare double cubes and sequential item consumption passed');
+          ''')
+          PY
+      - run: npx tsx scripts/rewards.ts
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
