@@ -2103,6 +2103,62 @@ jobs:
           ''')
           PY
       - run: npx tsx scripts/rewards.ts
+      - name: Rare lightning and single-use green shell defense
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/game/race.ts')
+          s=p.read_text()
+          a="['lightning', p > 0.85 ? 14 : 4]"
+          assert s.count(a)==1
+          s=s.replace(a,"['lightning', p > 0.85 ? 2 : 0.5]")
+          a="          const applied = this.hitKart(k, e.type === 'banana' ? 'spin' : 'tumble');"
+          assert s.count(a)==1
+          s=s.replace(a,"""          if(!k.invincible && k.invulnTimer<=0 && !k.stunned && this.consumeGreenShield(k)){
+                      kill(e,true);
+                      this.sfx('shellHit',k);
+                      break;
+                    }
+          """+a)
+          a='  private useItemIfPressed(k: Kart, inp: KartInput) {'
+          assert s.count(a)==1
+          s=s.replace(a,'''  // A held green shell absorbs one incoming item; firing it forfeits the shield.
+            consumeGreenShield(k:Kart):boolean {
+              if(k.item==='greenShell'){
+                k.item=k.reserveItem;
+                k.reserveItem=null;
+              }else if(k.reserveItem==='greenShell'){
+                k.reserveItem=null;
+              }else return false;
+              k.invulnTimer=Math.max(k.invulnTimer,0.35);
+              return true;
+            }
+          '''+a)
+          p.write_text(s)
+          Path('scripts/green-shield.ts').write_text('''import assert from 'node:assert/strict';
+          import {Race} from '../src/game/race';
+          import {TRACKS} from '../src/game/tracks';
+          import {Kart} from '../src/game/kart';
+          import {CHARACTERS} from '../src/game/characters';
+          const race=new Race({track:TRACKS[0],laps:3,difficulty:'medium',mode:'race',items:true,seed:123});
+          const k=new Kart('test','Test',CHARACTERS[0],'local');
+          race.addKart(k,0);
+          k.item='greenShell';k.reserveItem='mushroom';
+          assert.equal(race.consumeGreenShield(k),true);
+          assert.equal(k.item,'mushroom');assert.equal(k.reserveItem,null);
+          assert.equal(race.consumeGreenShield(k),false);
+          k.reserveItem='greenShell';
+          assert.equal(race.consumeGreenShield(k),true);
+          assert.equal(k.item,'mushroom');assert.equal(k.reserveItem,null);
+          for(let i=0;i<9;i++)race.addKart(new Kart('bot'+i,'Bot',CHARACTERS[i%CHARACTERS.length],'bot'),i+1);
+          k.place=10;
+          let lightning=0;
+          for(let i=0;i<10000;i++)if(race.rollItem(k)==='lightning')lightning++;
+          assert.ok(lightning<350&&lightning>50,'Lightning frequency: '+lightning);
+          console.log('Green shell defense and rare lightning passed');
+          ''')
+          PY
+      - run: npx tsx scripts/green-shield.ts
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
