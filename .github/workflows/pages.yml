@@ -2383,7 +2383,7 @@ jobs:
           import {buildGpuMesh,packFrame,MODEL} from './gpuMesh';
           import type {GpuViewSpec} from './gpuWorld';
           import type {Track} from '../game/track';
-          import {MAT} from './meshWriter';
+          
           export class ThreeWorld {
             private renderer:T.WebGLRenderer;
             private scene=new T.Scene();
@@ -2394,10 +2394,10 @@ jobs:
             private geometries:T.BufferGeometry[]=[];
             private sky:T.Mesh;
             private dpr=1;
-            private w=1;
+
             private h=1;
             private material:T.ShaderMaterial;
-            private matrix=new T.Matrix4();
+
             private obj=new T.Object3D();
             private color=new T.Color();
             constructor(readonly canvas:HTMLCanvasElement){
@@ -2406,7 +2406,7 @@ jobs:
               this.material=new T.ShaderMaterial({
                 side:T.DoubleSide,vertexColors:true,
                 uniforms:{fogColor:{value:new T.Color()},fogNear:{value:100},fogFar:{value:2000},clock:{value:0}},
-                vertexShader:\`attribute float kind;
+                vertexShader:`attribute float kind;
                   varying vec3 worldP; varying vec3 normalW; varying vec3 paint; varying float typeId; varying float depthW;
                   void main(){
                     vec4 p=vec4(position,1.0); vec3 n=normal; paint=color;
@@ -2419,8 +2419,8 @@ jobs:
                     worldP=(modelMatrix*p).xyz; normalW=normalize(mat3(modelMatrix)*n); typeId=kind;
                     vec4 clip=projectionMatrix*viewMatrix*vec4(worldP,1.0);
                     depthW=clip.w; gl_Position=clip;
-                  }\`,
-                fragmentShader:\`uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform float clock;
+                  }`,
+                fragmentShader:`uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform float clock;
                   varying vec3 worldP; varying vec3 normalW; varying vec3 paint; varying float typeId; varying float depthW;
                   float noise(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
                   void main(){
@@ -2438,12 +2438,12 @@ jobs:
                     if(typeId==247.0||typeId==248.0)light+=0.23*pow(max(0.0,n.z),5.0);
                     c=mix(c*light,fogColor,smoothstep(fogNear,fogFar,max(0.0,depthW)));
                     gl_FragColor=vec4(c,1.0);
-                  }\`
+                  }`
               });
               const skyMat=new T.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{top:{value:new T.Color()},horizon:{value:new T.Color()}},vertexShader:'varying vec2 v; void main(){v=uv;gl_Position=vec4(position.xy,0.999,1.0);}',fragmentShader:'varying vec2 v; uniform vec3 top; uniform vec3 horizon; void main(){gl_FragColor=vec4(mix(horizon,top,smoothstep(0.25,1.0,v.y)),1.0);}'});
               this.sky=new T.Mesh(new T.PlaneGeometry(2,2),skyMat);this.sky.frustumCulled=false;this.sky.renderOrder=-100;this.scene.add(this.sky);
             }
-            resize(w:number,h:number,dpr:number){this.w=w;this.h=h;this.dpr=Math.min(dpr,1.5);this.renderer.setPixelRatio(this.dpr);this.renderer.setSize(w,h);}
+            resize(w:number,h:number,dpr:number){this.h=h;this.dpr=Math.min(dpr,1.5);this.renderer.setPixelRatio(this.dpr);this.renderer.setSize(w,h);}
             private geometry(bytes:Uint8Array,start:number,count:number){
               const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
               const pos=new Float32Array(count*3),norm=new Float32Array(count*3),col=new Float32Array(count*3),kind=new Float32Array(count);
