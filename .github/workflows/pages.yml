@@ -2631,59 +2631,69 @@ jobs:
                     c=mix(c*light,fogColor,smoothstep(fogNear,fogFar,max(0.0,depthW)));''')
           p.write_text(s)
           PY
-      - name: Photographic surface maps and imported environment assets
+      - name: Relaxed flowing circuits and accessible opponents
         run: |
-          mkdir -p public/assets/quality
-          python3 - <<'PY'
-          import urllib.request,json,pathlib
-          root=pathlib.Path('public/assets/quality')
-          credits=[]
-          def fetch(url):
-              return urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'RivalryKart/1.0 (free browser game asset build)'}),timeout=25).read()
-          for slot,slug in [('road','clean_asphalt'),('grass','aerial_grass_rock'),('sand','coast_sand_rocks_02')]:
-              try:
-                  files=json.loads(fetch('https://api.polyhaven.com/files/'+slug))
-                  entry=files['diff']['1k']
-                  fmt=entry.get('jpg') or entry.get('png')
-                  (root/(slot+'.jpg')).write_bytes(fetch(fmt['url']))
-                  credits.append('Poly Haven: '+slug+' (CC0), https://polyhaven.com/a/'+slug)
-              except Exception as e: print('Optional texture unavailable',slot,e)
-          (root/'credits.txt').write_text('\n'.join(credits))
-          PY
           python3 - <<'PY'
           from pathlib import Path
-          p=Path('src/rive3d/threeWorld.ts')
+          p=Path('src/game/tracks.ts')
           s=p.read_text()
-          a='            private material:T.ShaderMaterial;'
+          a='export const CUPS = ['
           assert s.count(a)==1
-          s=s.replace(a,a+'''
-            private texture(slot:string){
-              const fallback=new T.DataTexture(new Uint8Array([128,128,128,255]),1,1);
-              fallback.needsUpdate=true;
-              const tex=new T.TextureLoader().load(new URL('assets/quality/'+slot+'.jpg',document.baseURI).href,
-                t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(8,this.renderer.capabilities.getMaxAnisotropy());t.needsUpdate=true;this.material.uniforms[slot+'Map'].value=t;},
-                undefined,()=>{});
-              return fallback;
-            }''')
-          a='clock:{value:0}'
-          assert s.count(a)==1
-          s=s.replace(a,a+',roadMap:{value:this.texture("road")},grassMap:{value:this.texture("grass")},sandMap:{value:this.texture("sand")}')
-          a='uniform float clock;'
-          assert s.count(a)==1
-          s=s.replace(a,a+' uniform sampler2D roadMap; uniform sampler2D grassMap; uniform sampler2D sandMap;')
-          a='c*=1.0+detail;'
-          assert s.count(a)==1
-          s=s.replace(a,'''float tex=0.5;
-                      if(typeId==20.0)tex=dot(texture2D(roadMap,p/18.0).rgb,vec3(0.299,0.587,0.114));
-                      if(typeId==10.0)tex=dot(texture2D(grassMap,p/32.0).rgb,vec3(0.299,0.587,0.114));
-                      if(typeId==40.0)tex=dot(texture2D(sandMap,p/24.0).rgb,vec3(0.299,0.587,0.114));
-                      c*=1.0+detail+(tex-0.5)*0.65;''')
-          # Improve skies with smooth atmospheric cloud layers and a directional sun.
-          a="fragmentShader:'varying vec2 v; uniform vec3 top; uniform vec3 horizon; void main(){gl_FragColor=vec4(mix(horizon,top,smoothstep(0.25,1.0,v.y)),1.0);}'"
-          assert s.count(a)==1
-          s=s.replace(a,"fragmentShader:'varying vec2 v; uniform vec3 top; uniform vec3 horizon; float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);} float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);} void main(){vec3 c=mix(horizon,top,smoothstep(0.25,1.0,v.y));float cloud=smoothstep(0.54,0.76,n(v*vec2(9,18))*0.7+n(v*vec2(21,36))*0.3)*smoothstep(0.38,0.65,v.y);c=mix(c,vec3(0.95,0.96,1.0),cloud*0.65*smoothstep(0.1,0.5,length(top)));gl_FragColor=vec4(c,1.0);}'")
+          s=s.replace(a,'''// Final playtest layout: long readable sections, generous width, gentle curves.
+          const relaxedLayouts:Record<string,[number,number][]> = {
+            harbour:[[250,2350],[250,1000],[450,450],[1050,300],[1550,550],[2050,350],[2650,450],[2950,950],[2850,1850],[2550,2450],[1900,2600],[1300,2350],[750,2650]],
+            speedway:[[250,2200],[250,700],[550,300],[1550,300],[2450,350],[2900,650],[2900,1800],[2550,2350],[1750,2600],[1000,2450],[500,2600]],
+            castle:[[300,2300],[300,850],[600,350],[1200,300],[1750,650],[2400,350],[2850,750],[2800,1650],[2500,2300],[1850,2600],[1200,2300],[650,2600]],
+          };
+          for(const t of TRACKS){
+            const p=t.points;
+            if(relaxedLayouts[t.id])t.points=relaxedLayouts[t.id];
+            else {
+              // Smooth existing bends without introducing any additional chicanes.
+              t.points=p.map((v,i)=>{
+                const a=p[(i+p.length-1)%p.length],b=p[(i+1)%p.length];
+                return [v[0]*0.70+(a[0]+b[0])*0.15,v[1]*0.70+(a[1]+b[1])*0.15] as [number,number];
+              });
+            }
+            t.halfWidth=Math.round(t.halfWidth*1.35);
+            if(t.id!=='rainbow')Object.assign(t.theme,{edgeLine:'#f5e8bd',centerDashes:true});
+          }
+          export const CUPS = [''')
           p.write_text(s)
+          p=Path('src/game/race.ts')
+          s=p.read_text()
+          a="if (k.control === 'bot') m *= this.cfg.difficulty === 'hard' ? 1.08 : this.cfg.difficulty === 'medium' ? 1.03 : 0.96;"
+          assert s.count(a)==1
+          s=s.replace(a,"if (k.control === 'bot') m *= this.cfg.difficulty === 'hard' ? 1.00 : this.cfg.difficulty === 'medium' ? 0.90 : 0.81;")
+          p.write_text(s)
+          p=Path('src/game/ai.ts')
+          s=p.read_text()
+          a="if(human&&humanGap>160&&hint>0.88){"
+          assert s.count(a)==1
+          s=s.replace(a,"if(human&&humanGap>420&&hint>0.95&&race.cfg.difficulty==='hard'){")
+          s=s.replace("target=Math.max(target,maxS*(race.cfg.difficulty==='easy'?0.91:0.99));","target=Math.max(target,maxS*0.88);")
+          s=s.replace("target*=packPace(gap);","target*=Math.min(1.025,packPace(gap));")
+          p.write_text(s)
+          p=Path('src/game/hud3d.ts')
+          s=p.read_text()
+          a='ahead=Math.min(24,Math.max(10,Math.round(Math.abs(k.speed)/9)))'
+          assert s.count(a)==1
+          s=s.replace(a,'ahead=Math.min(40,Math.max(20,Math.round(Math.abs(k.speed)/6)))')
+          p.write_text(s)
+          Path('scripts/relaxed-courses.ts').write_text('''import assert from 'node:assert/strict';
+          import {TRACKS} from '../src/game/tracks';
+          import {Track} from '../src/game/track';
+          for(const def of TRACKS){
+            const tr=new Track(def);
+            assert.ok(tr.n>100);
+            assert.ok(tr.halfW>20);
+            assert.ok(tr.x.every(Number.isFinite));
+            if(['harbour','speedway','castle'].includes(def.id))assert.ok(def.points.length<=13);
+            console.log(def.id,'half width',tr.halfW,'control points',def.points.length);
+          }
+          ''')
           PY
+      - run: npx tsx scripts/relaxed-courses.ts
       - run: npx tsx scripts/chassis-regression.ts
       - run: npx tsx scripts/contact-regression.ts
       - run: npx tsx scripts/touch-regression.ts
